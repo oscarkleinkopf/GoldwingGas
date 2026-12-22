@@ -226,7 +226,7 @@ describe('year summary card wiring', () => {
     const summaryAt = indexHtml.indexOf('js/year-summary.js');
     const appAt = indexHtml.indexOf('app.js');
     assert.ok(summaryAt >= 0 && cardAt > summaryAt && appAt > cardAt);
-    assert.match(swSrc, /goldwinggas-v12/);
+    assert.match(swSrc, /goldwinggas-v13/);
     assert.match(swSrc, /\.\/js\/year-summary-card\.js/);
   });
 
@@ -239,6 +239,88 @@ describe('year summary card wiring', () => {
     assert.match(appJs, /hasData !== true/);
     assert.match(appJs, /navigator\.canShare/);
     assert.match(appJs, /goldwinggas-resumen-/);
+  });
+
+  it('disables the export button with a preparing label until the PNG file is cached', () => {
+    assert.match(i18nJs, /Preparando tarjeta\.\.\./);
+    assert.match(i18nJs, /Preparing card\.\.\./);
+    assert.match(appJs, /yearSummaryExportPreparingLabel/);
+    assert.match(appJs, /btn\.disabled = !ready/);
+    const clickFn = sliceFn(appJs, 'onYearSummaryExportClick');
+    assert.match(clickFn, /navigator\.share/);
+    assert.match(clickFn, /AbortError/);
+    assert.match(clickFn, /downloadYearSummaryCard/);
+    assert.equal(clickFn.includes('prepareYearSummaryCardExport(summary).then'), false);
+  });
+
+  it('wires optional settings.bikeName into Ajustes and the PNG signature', () => {
+    assert.match(indexHtml, /id="settings-bike-name"/);
+    assert.match(i18nJs, /Nombre de la moto/);
+    assert.match(i18nJs, /Bike name/);
+    assert.match(appJs, /settings-bike-name/);
+    assert.match(appJs, /state\.settings\.bikeName/);
+    assert.match(appJs, /typeof state\.settings\.bikeName !== 'string'/);
+    const named = card.buildYearSummaryCardViewModel(sampleSummary(), {
+      lang: 'es',
+      settings: { bikeName: 'La Negra', currency: '$' }
+    });
+    assert.equal(named.bikeName, 'La Negra');
+    const signature = card.yearSummaryCardSignature(sampleSummary(), {
+      lang: 'es',
+      settings: { bikeName: 'La Negra', currency: '$' },
+      generatedDate: '2026-12-22'
+    });
+    assert.match(signature, /La Negra/);
+  });
+});
+
+describe('PNG bottom strip wrap and fit', () => {
+  it('wraps or shrinks fill-ups, avg price, and GPX so the strip stays inside 1080px', () => {
+    const view = card.buildYearSummaryCardViewModel(sampleSummary({
+      fillups: 128,
+      avgPricePerLiter: 1234567,
+      gpxKm: 12345.6,
+      gpxRides: 99
+    }), { lang: 'es', currency: '$', generatedDate: '2026-12-22' });
+    const chips = [view.fillupsText, view.avgPriceText, view.gpxText];
+    const layout = card.layoutYearSummaryCardStrip(chips, {
+      maxWidth: 872,
+      startSize: 26,
+      minSize: 16,
+      measureWidth: (text, size) => String(text).length * size * 0.62
+    });
+    assert.ok(layout.lines.length === 1 || layout.lines.length === 2);
+    layout.lines.forEach((line) => {
+      let width = 0;
+      line.forEach((chip, index) => {
+        if (index > 0) width += 18 + 8 + 18;
+        width += String(chip).length * layout.fontSize * 0.62;
+      });
+      assert.ok(width <= 872, `strip line overflowed: ${width}`);
+    });
+    assert.ok(layout.fontSize <= 26);
+    assert.ok(layout.fontSize >= 16);
+  });
+
+  it('draws all three secondary metrics without throwing on a mock canvas', async () => {
+    const canvas = createMockCanvas();
+    await card.renderYearSummaryCard(sampleSummary({
+      fillups: 48,
+      gpxKm: 980.4,
+      gpxRides: 12
+    }), {
+      canvas,
+      skipFontWait: true,
+      lang: 'es',
+      currency: '$',
+      generatedDate: '2026-12-22',
+      settings: { bikeName: 'La Negra' }
+    });
+    const texts = canvas._calls.filter((row) => Array.isArray(row) && row[0] === 'fillText').map((row) => row[1]);
+    assert.ok(texts.includes('La Negra'));
+    assert.ok(texts.some((text) => /cargas/.test(text)));
+    assert.ok(texts.some((text) => /\/L promedio$/.test(text)));
+    assert.ok(texts.some((text) => /^GPX /.test(text)));
   });
 
   it('revokes download object URLs after at least 10000 ms', () => {

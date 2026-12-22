@@ -345,13 +345,34 @@
   }
 
   function parseCsvOdometer(raw) {
-    if (raw == null || String(raw).trim() === '') return 0;
-    const n = parseLocaleNumber(raw);
-    if (!Number.isFinite(n)) return 0;
+    if (raw == null) return null;
+    const trimmed = String(raw).trim();
+    if (!trimmed) return null;
+    const n = parseLocaleNumber(trimmed);
+    if (!Number.isFinite(n)) return null;
     return Math.round(n);
   }
 
+  /**
+   * Liters are small fuel quantities. "15.200" / "15,200" mean 15.2 L,
+   * not Chilean thousands. Odometer/cost keep parseLocaleNumber thousands.
+   */
   function parseCsvLiters(raw) {
+    if (raw == null) return NaN;
+    const original = String(raw).trim();
+    if (!original) return NaN;
+
+    const stripped = original.replace(/[^\d.,\-]/g, '');
+    const decimalMatch = stripped.match(/^(-?)(\d+)[.,](\d{1,3})$/);
+    if (decimalMatch) {
+      const intPart = decimalMatch[2];
+      const intValue = Number(intPart);
+      if (intPart.length > 0 && Number.isFinite(intValue) && intValue < 100) {
+        const n = Number(`${decimalMatch[1]}${intPart}.${decimalMatch[3]}`);
+        if (Number.isFinite(n)) return n;
+      }
+    }
+
     return parseLocaleNumber(raw);
   }
 
@@ -398,7 +419,7 @@
       const odometer = parseCsvOdometer(row[odoIdx]);
       const liters = parseCsvLiters(row[litersIdx]);
       const cost = parseCsvCost(row[costIdx]);
-      if (!parsedDate || Number.isNaN(odometer) || Number.isNaN(liters) || Number.isNaN(cost)) {
+      if (!parsedDate || odometer == null || !Number.isFinite(odometer) || Number.isNaN(liters) || Number.isNaN(cost)) {
         errorCount += 1;
         continue;
       }

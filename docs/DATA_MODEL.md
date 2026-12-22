@@ -24,6 +24,7 @@ Fotos de boletas/notas: IndexedDB **`goldwing_gas_photos`**, store `photos` (cla
     currency: string,    // símbolo, p. ej. '$'
     lastBackupAt: string, // ISO datetime del último JSON descargado/compartido, o ''
     lang: string,         // 'es' | 'en' — idioma de la interfaz
+    bikeName: string,     // nombre opcional de la moto; '' por defecto, nunca hardcodeado
     customMaintTypes: { name: string, interval: number }[]
   }
 }
@@ -101,6 +102,7 @@ En `loadData()`:
 - Si falta `settings.lastBackupAt`, queda `''`.
 - Si falta `rides`, se inicializa `[]`.
 - Si falta `settings.customMaintTypes`, queda `[]`.
+- Si falta `settings.bikeName` o no es string, queda `''`.
 - Cada log sin `id` recibe un UUID.
 - Si un log tiene `id` `seed-fuel-*` o `seed-maint-*` y aún no declara `isSeed`, se marca `isSeed: true`. Los logs del usuario no se marcan.
 - Si `log.image` es un data URL, se mueve a IndexedDB (`photoId = id`) y se borra del JSON de `localStorage`.
@@ -125,7 +127,7 @@ Export descarga el `state` **más** las fotos:
   "maintLogs": [ /* ... */ ],
   "rides": [ /* resumen GPX: date, distanceKm, fuelLogId */ ],
   "shelterChecks": { "airFilter": "", "fuses": "", "radiator": "" },
-  "settings": { "modelYear": "1978", "initialOdo": 45000, "currency": "$", "lastBackupAt": "..." },
+  "settings": { "modelYear": "1978", "initialOdo": 45000, "currency": "$", "lastBackupAt": "...", "bikeName": "" },
   "photos": {
     "<log.id>": "data:image/jpeg;base64,..."
   }
@@ -151,7 +153,7 @@ Detección automática: tab → `;` → `,` (si hay ambos `,` y `;`, gana `;`).
 
 Los campos pueden ir entre comillas (`"Copec, Ruta 5"`); una comilla dentro del campo se escapa como `""`.
 
-Números: se acepta el formato chileno de miles (`45.150` → `45150`, `$16.500` → `16500`) y decimales con coma o punto (`15,2` / `15.2` → `15.2`).
+Números: se acepta el formato chileno de miles (`45.150` → `45150`, `$16.500` → `16500`) y decimales con coma o punto (`15,2` / `15.2` → `15.2`). En litros, tres decimales sobre una cantidad pequeña (`15.200`) se leen como `15.2`, no como miles. Un odómetro vacío o no numérico se rechaza (`errorCount`); el `0` explícito (`0` / `0 km`) sí se acepta.
 
 ### Cabeceras (match flexible, minúsculas)
 
@@ -179,7 +181,8 @@ Si `odometer > 0` y ya existe ese odómetro en `fuelLogs`, la fila se omite. Var
 
 ## Reglas de cálculo relevantes
 
-- Odómetro mostrado: máximo entre fuel, maint e `initialOdo`.
+- Odómetro mostrado: máximo entre fuel, maint e `initialOdo`, excluyendo filas `isSeed: true`.
+- Totales y gauges del tablero (`calculateStats`) ignoran `isSeed: true`. Si solo hay seed, quedan vacíos/honestos.
 - Eficiencia de una carga: `(odoActual − odoAnteriorNoCero) / litros` en km/L.
 - Consumo medio L/100km: `100 / avgKmPerLiter`.
 - Luces de servicio: km desde el último `MaintLog` de ese `type` vs `MAINTENANCE_SCHEDULES[type].interval`.

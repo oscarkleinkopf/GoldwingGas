@@ -267,8 +267,8 @@ describe('year summary wiring', () => {
   it('declares bilingual year-summary strings', () => {
     assert.match(i18nJs, /'yearSummary\.title'/);
     assert.match(i18nJs, /'yearSummary\.empty'/);
-    assert.match(i18nJs, /Aún no hay cargas reales registradas en \{year\}/);
-    assert.match(i18nJs, /No real fill-ups recorded in \{year\} yet/);
+    assert.match(i18nJs, /Aún no hay registros reales en \{year\}/);
+    assert.match(i18nJs, /No real logs recorded in \{year\} yet/);
     assert.match(i18nJs, /'yearSummary\.fillupsOne'/);
     assert.match(appJs, /useGrouping:\s*true/);
   });

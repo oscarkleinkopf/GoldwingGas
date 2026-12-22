@@ -310,6 +310,11 @@ body {
   white-space: nowrap;
 }
 
+.year-summary-export-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
 .year-summary-metrics {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

@@ -42,6 +42,18 @@
     return n;
   }
 
+  function honestOcrMaintCost(value) {
+    if (isBlank(value)) return null;
+    const n = typeof value === 'number' ? value : parseInt(String(value).replace(/[^\d-]/g, ''), 10);
+    if (!Number.isFinite(n) || n < 0) return null;
+    return n;
+  }
+
+  function honestOcrMaintType(value) {
+    if (typeof value !== 'string') return '';
+    return value.trim();
+  }
+
   function honestOcrStation(value) {
     if (typeof value !== 'string') return '';
     return value.trim();
@@ -117,6 +129,84 @@
     };
   }
 
+  function buildHonestBatchMaintLog(parsed, extras) {
+    const src = parsed && typeof parsed === 'object' ? parsed : {};
+    const extra = extras && typeof extras === 'object' ? extras : {};
+    const rawCost = src.cost;
+    return {
+      id: extra.id || '',
+      date: honestOcrDate(src.date),
+      odometer: honestOcrOdometer(src.odometer),
+      cost: (rawCost === 0 || rawCost === '0') ? null : honestOcrMaintCost(rawCost),
+      type: honestOcrMaintType(src.type),
+      notes: extra.notes || '',
+      photoId: extra.photoId || '',
+      image: extra.image || ''
+    };
+  }
+
+  function hasConfirmedMaintCost(value) {
+    if (value === 0 || value === '0') return true;
+    return honestOcrMaintCost(value) !== null;
+  }
+
+  function batchMaintMissingFields(log) {
+    const missing = [];
+    if (!log || !honestOcrDate(log.date)) missing.push('date');
+    if (!log || !hasConfirmedOdometer(log.odometer)) missing.push('odometer');
+    if (!log || !honestOcrMaintType(log.type)) missing.push('type');
+    if (!log || !hasConfirmedMaintCost(log.cost)) missing.push('cost');
+    return missing;
+  }
+
+  function isBatchMaintLogReady(log) {
+    return batchMaintMissingFields(log).length === 0;
+  }
+
+  function applyBatchMaintReviewEdits(log, edits) {
+    const next = { ...(log || {}) };
+    const src = edits && typeof edits === 'object' ? edits : {};
+    if (Object.prototype.hasOwnProperty.call(src, 'date')) next.date = honestOcrDate(src.date);
+    if (Object.prototype.hasOwnProperty.call(src, 'odometer')) {
+      const raw = src.odometer;
+      if (raw === 0 || raw === '0') next.odometer = 0;
+      else next.odometer = honestOcrOdometer(raw);
+    }
+    if (Object.prototype.hasOwnProperty.call(src, 'cost')) {
+      const raw = src.cost;
+      if (raw === 0 || raw === '0') next.cost = 0;
+      else next.cost = honestOcrMaintCost(raw);
+    }
+    if (Object.prototype.hasOwnProperty.call(src, 'type')) next.type = honestOcrMaintType(src.type);
+    return next;
+  }
+
+  function formatBatchMaintPreview(parsed) {
+    const log = buildHonestBatchMaintLog(parsed);
+    const dateLabel = log.date || 'Sin fecha';
+    const typeLabel = log.type || 'Sin servicio';
+    const odoLabel = log.odometer === null ? 'Sin km' : `${log.odometer} km`;
+    const costLabel = log.cost === null ? 'Sin costo' : `$${log.cost}`;
+    const missing = batchMaintMissingFields(log);
+    return {
+      dateLabel,
+      typeLabel,
+      odoLabel,
+      costLabel,
+      missing,
+      incomplete: missing.length > 0,
+      text: `${typeLabel} - ${dateLabel} - ${odoLabel} - ${costLabel}`
+    };
+  }
+
+  function isSeedEntry(entry) {
+    return !!(entry && entry.isSeed === true);
+  }
+
+  function nonSeedLogs(logs) {
+    return (Array.isArray(logs) ? logs : []).filter((log) => log && !isSeedEntry(log));
+  }
+
   function isPersistedStateShape(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
     const hasFuel = Object.prototype.hasOwnProperty.call(value, 'fuelLogs');
@@ -172,6 +262,7 @@
         currency: '$',
         lastBackupAt: '',
         lang: 'es',
+        bikeName: '',
         customMaintTypes: []
       }
     };
@@ -232,12 +323,20 @@
     hasConfirmedOdometer,
     honestOcrLiters,
     honestOcrCost,
+    honestOcrMaintCost,
     honestOcrStation,
     buildHonestBatchFuelLog,
     batchFuelMissingFields,
     isBatchFuelLogReady,
     applyBatchFuelReviewEdits,
     formatBatchFuelPreview,
+    buildHonestBatchMaintLog,
+    batchMaintMissingFields,
+    isBatchMaintLogReady,
+    applyBatchMaintReviewEdits,
+    formatBatchMaintPreview,
+    isSeedEntry,
+    nonSeedLogs,
     isPersistedStateShape,
     inspectPersistedState,
     preserveCorruptedRaw,
