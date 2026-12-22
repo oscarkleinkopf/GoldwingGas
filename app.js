@@ -1074,20 +1074,37 @@ function currentSummaryYear() {
   return new Date().getFullYear();
 }
 
+function formatSummaryNumber(value, fractionDigits) {
+  const digits = Number.isInteger(fractionDigits) ? fractionDigits : 0;
+  return Number(value).toLocaleString(summaryLocale(), {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    useGrouping: true
+  });
+}
+
 function formatSummaryLiters(liters) {
   if (!Number.isFinite(liters) || liters <= 0) return '—';
-  return `${liters.toLocaleString(summaryLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} L`;
+  return `${formatSummaryNumber(liters, 1)} L`;
 }
 
 function formatSummaryCost(cost, currency) {
   if (!Number.isFinite(cost) || cost < 0) return '—';
   const symbol = currency || '$';
-  return `${symbol}${Math.round(cost).toLocaleString(summaryLocale())}`;
+  return `${symbol}${formatSummaryNumber(Math.round(cost), 0)}`;
 }
 
 function formatSummaryKm(km) {
   if (!Number.isFinite(km) || km < 0) return '—';
-  return `${Math.round(km).toLocaleString(summaryLocale())} km`;
+  return `${formatSummaryNumber(Math.round(km), 0)} km`;
+}
+
+function summaryCountLabel(count, singularKey, pluralKey, singularFallback, pluralFallback) {
+  const n = Number(count) || 0;
+  if (typeof t === 'function') {
+    return t(n === 1 ? singularKey : pluralKey, { count: n });
+  }
+  return n === 1 ? singularFallback : pluralFallback.replace('{count}', String(n));
 }
 
 function initYearSummaryUi() {
@@ -1185,9 +1202,13 @@ function renderYearSummaryCard() {
   }
 
   if (fillupsEl) {
-    fillupsEl.textContent = typeof t === 'function'
-      ? t('yearSummary.fillups', { count: summary.fillups })
-      : `${summary.fillups} cargas`;
+    fillupsEl.textContent = summaryCountLabel(
+      summary.fillups,
+      'yearSummary.fillupsOne',
+      'yearSummary.fillups',
+      '1 carga',
+      '{count} cargas'
+    );
   }
 
   if (avgEl) {
@@ -1206,10 +1227,17 @@ function renderYearSummaryCard() {
   if (gpxEl) {
     if (summary.gpxRides > 0) {
       gpxEl.hidden = false;
-      const kmLabel = Number(summary.gpxKm).toLocaleString(summaryLocale(), { maximumFractionDigits: 1 });
-      gpxEl.textContent = typeof t === 'function'
-        ? t('yearSummary.gpx', { km: kmLabel, count: summary.gpxRides })
-        : `GPX ${kmLabel} km · ${summary.gpxRides} viajes`;
+      const kmLabel = formatSummaryNumber(summary.gpxKm, 1);
+      if (typeof t === 'function') {
+        gpxEl.textContent = t(
+          summary.gpxRides === 1 ? 'yearSummary.gpxOne' : 'yearSummary.gpx',
+          { km: kmLabel, count: summary.gpxRides }
+        );
+      } else {
+        gpxEl.textContent = summary.gpxRides === 1
+          ? `GPX ${kmLabel} km · 1 viaje`
+          : `GPX ${kmLabel} km · ${summary.gpxRides} viajes`;
+      }
     } else {
       gpxEl.hidden = true;
       gpxEl.textContent = '';

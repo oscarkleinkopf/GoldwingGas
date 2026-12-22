@@ -75,8 +75,10 @@ const I18N_MESSAGES = {
     'yearSummary.km': 'Kilómetros recorridos',
     'yearSummary.kmHint': 'Hacen falta al menos dos lecturas de odómetro, o una del año anterior, para calcular km.',
     'yearSummary.empty': 'Aún no hay cargas reales registradas en {year}',
+    'yearSummary.fillupsOne': '1 carga',
     'yearSummary.fillups': '{count} cargas',
     'yearSummary.avgPrice': '{price}/L promedio',
+    'yearSummary.gpxOne': 'GPX {km} km · 1 viaje',
     'yearSummary.gpx': 'GPX {km} km · {count} viajes',
     'yearSummary.maint': 'Mantención {cost} · {count}'
   },
@@ -155,8 +157,10 @@ const I18N_MESSAGES = {
     'yearSummary.km': 'Kilometers ridden',
     'yearSummary.kmHint': 'Need at least two odometer readings, or one from the previous year, to compute km.',
     'yearSummary.empty': 'No real fill-ups recorded in {year} yet',
+    'yearSummary.fillupsOne': '1 fill-up',
     'yearSummary.fillups': '{count} fill-ups',
     'yearSummary.avgPrice': '{price}/L average',
+    'yearSummary.gpxOne': 'GPX {km} km · 1 ride',
     'yearSummary.gpx': 'GPX {km} km · {count} rides',
     'yearSummary.maint': 'Maintenance {cost} · {count}'
   }
