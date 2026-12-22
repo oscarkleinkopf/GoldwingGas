@@ -80,7 +80,11 @@ const I18N_MESSAGES = {
     'yearSummary.avgPrice': '{price}/L promedio',
     'yearSummary.gpxOne': 'GPX {km} km · 1 viaje',
     'yearSummary.gpx': 'GPX {km} km · {count} viajes',
-    'yearSummary.maint': 'Mantención {cost} · {count}'
+    'yearSummary.maint': 'Mantención {cost} · {count}',
+    'yearSummary.exportShare': 'Compartir / Descargar tarjeta',
+    'yearSummary.exportDownload': 'Descargar tarjeta PNG',
+    'yearSummary.shareTitle': 'Resumen {year}',
+    'yearSummary.shareText': 'Resumen {year} · GoldwingGas'
   },
   en: {
     'nav.dashboard': 'Dashboard',
@@ -162,7 +166,11 @@ const I18N_MESSAGES = {
     'yearSummary.avgPrice': '{price}/L average',
     'yearSummary.gpxOne': 'GPX {km} km · 1 ride',
     'yearSummary.gpx': 'GPX {km} km · {count} rides',
-    'yearSummary.maint': 'Maintenance {cost} · {count}'
+    'yearSummary.maint': 'Maintenance {cost} · {count}',
+    'yearSummary.exportShare': 'Share / Download card',
+    'yearSummary.exportDownload': 'Download PNG card',
+    'yearSummary.shareTitle': '{year} summary',
+    'yearSummary.shareText': '{year} summary · GoldwingGas'
   }
 };
 

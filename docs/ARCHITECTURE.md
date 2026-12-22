@@ -70,6 +70,7 @@ Orden aproximado del archivo (útil para ubicar cambios):
 | OCR bencina + OCR mantención | `Tesseract.recognize` + parsers regex |
 | CSV / fechas Excel | `js/date-csv-utils.js` (`parseExcelDate`, números, CSV) + `parseAndImportCSV` |
 | Resumen anual | `js/year-summary.js` (`computeYearSummary`, selector de año en el tablero) |
+| Tarjeta PNG del resumen | `js/year-summary-card.js` (Canvas 1080×1350, compartir/descargar) |
 | Batch importer | Cola CSV + imágenes con clasificación |
 | Shelter / aditivos / altitud / bujías | Herramientas de especialista |
 

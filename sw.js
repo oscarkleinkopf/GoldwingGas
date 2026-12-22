@@ -1,5 +1,5 @@
 /* GoldwingGas — service worker (shell cache for offline / installable PWA) */
-const CACHE_VERSION = 'goldwinggas-v11';
+const CACHE_VERSION = 'goldwinggas-v12';
 const SHARE_INBOX = 'goldwinggas-share-inbox';
 const SHELL_ASSETS = [
   './',
@@ -13,6 +13,7 @@ const SHELL_ASSETS = [
   './js/report.js',
   './js/honest-data.js',
   './js/year-summary.js',
+  './js/year-summary-card.js',
   './manifest.webmanifest',
   './assets/goldwing-art.jpg',
   './assets/goldwing-art-card.jpg',

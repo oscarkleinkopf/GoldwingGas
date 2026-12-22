@@ -119,7 +119,7 @@ Checklist manual: [QA.md](QA.md).
 
 ## PWA / service worker
 
-Tras cambiar `index.html`, `app.js`, `style.css` o assets del shell, sube `CACHE_VERSION` en `sw.js` (p. ej. `goldwinggas-v4`) para forzar recacheo en clientes ya instalados. El handler `activate` borra caches viejos del shell y conserva `CACHE_VERSION` y `SHARE_INBOX` (`goldwinggas-share-inbox`), para no perder GPX compartidos pendientes.
+Tras cambiar `index.html`, `app.js`, `style.css` o assets del shell, sube `CACHE_VERSION` en `sw.js` (p. ej. `goldwinggas-v12`) para forzar recacheo en clientes ya instalados. El handler `activate` borra caches viejos del shell y conserva `CACHE_VERSION` y `SHARE_INBOX` (`goldwinggas-share-inbox`), para no perder GPX compartidos pendientes.
 
 Probar instalación: Chrome → DevTools → Application → Manifest / Service Workers. En Android real, abre la URL de Pages por HTTPS. En iOS, Safari → Compartir → Añadir a pantalla de inicio. El tablero muestra un banner de instalación (posponible por sesión) cuando la app no está instalada.
 

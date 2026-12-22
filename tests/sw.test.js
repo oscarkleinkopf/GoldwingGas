@@ -175,6 +175,7 @@ describe('sw.js precache covers local index.html assets', () => {
     assert.ok(required.includes('./js/honest-data.js'));
     assert.ok(required.includes('./js/date-csv-utils.js'));
     assert.ok(required.includes('./js/year-summary.js'));
+    assert.ok(required.includes('./js/year-summary-card.js'));
     assert.ok(required.includes('./style.css'));
     assert.ok(required.includes('./app.js'));
     for (const asset of required) {
@@ -205,7 +206,8 @@ describe('sw.js precache covers local index.html assets', () => {
       './js/ocr-enhance.js',
       './js/report.js',
       './js/honest-data.js',
-      './js/year-summary.js'
+      './js/year-summary.js',
+      './js/year-summary-card.js'
     ]) {
       assert.ok(shell.includes(file), `${file} missing from SHELL_ASSETS`);
     }

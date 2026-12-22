@@ -4,7 +4,8 @@ Checklist reproducible antes de merge o deploy. Servir con `python3 -m http.serv
 
 ## Arranque y persistencia
 
-- [ ] Primera carga muestra datos seed (o vacío tras reset). El recuadro **Resumen {año}** no usa cifras seed: muestra el estado vacío honesto hasta que haya cargas reales.
+- [ ] Primera carga muestra datos seed (o vacío tras reset). El recuadro **Resumen {año}** no usa cifras seed: muestra el estado vacío honesto hasta que haya cargas reales. El botón de tarjeta PNG permanece oculto mientras no haya datos reales.
+- [ ] Con cargas reales del año, **Compartir / Descargar tarjeta** (o **Descargar tarjeta PNG**) genera `goldwinggas-resumen-{año}.png` de 1080×1350.
 - [ ] Cambiar año/odómetro/moneda en **Ajustes** → Guardar → recargar página → valores persisten.
 - [ ] Cambiar idioma ES ↔ EN → menú y tablas se actualizan → recargar → idioma persiste.
 

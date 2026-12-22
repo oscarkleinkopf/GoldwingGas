@@ -54,6 +54,7 @@ let localStorageCorruption = null;
 let pendingBatchFuelReviews = [];
 let selectedSummaryYear = null;
 let yearSummaryUiBound = false;
+let yearSummaryCardCache = { key: '', blob: null, file: null, filename: '', promise: null };
 
 // Initialize Application
 document.addEventListener('DOMContentLoaded', () => {
@@ -465,6 +466,10 @@ function dateCsvApi() {
 
 function yearSummaryApi() {
   return typeof GoldwingYearSummary !== 'undefined' ? GoldwingYearSummary : null;
+}
+
+function yearSummaryCardApi() {
+  return typeof GoldwingYearSummaryCard !== 'undefined' ? GoldwingYearSummaryCard : null;
 }
 
 // Load state from localStorage or seed
@@ -1118,6 +1123,142 @@ function initYearSummaryUi() {
   });
 }
 
+function yearSummaryExportCanShareFiles() {
+  return typeof navigator !== 'undefined'
+    && typeof navigator.share === 'function'
+    && typeof navigator.canShare === 'function';
+}
+
+function yearSummaryExportLabel() {
+  if (typeof t === 'function') {
+    return t(yearSummaryExportCanShareFiles() ? 'yearSummary.exportShare' : 'yearSummary.exportDownload');
+  }
+  return yearSummaryExportCanShareFiles()
+    ? 'Compartir / Descargar tarjeta'
+    : 'Descargar tarjeta PNG';
+}
+
+function clearYearSummaryCardCache() {
+  yearSummaryCardCache = { key: '', blob: null, file: null, filename: '', promise: null };
+}
+
+function yearSummaryCardRenderOptions(summary) {
+  const settings = (state && state.settings) || {};
+  return {
+    lang: typeof getLang === 'function' ? getLang() : (settings.lang || 'es'),
+    locale: summaryLocale(),
+    currency: settings.currency || '$',
+    settings: settings,
+    generatedDate: todayIsoDate()
+  };
+}
+
+function prepareYearSummaryCardExport(summary) {
+  const api = yearSummaryCardApi();
+  if (!api || !summary || summary.hasData !== true) {
+    clearYearSummaryCardCache();
+    return Promise.resolve(null);
+  }
+
+  const options = yearSummaryCardRenderOptions(summary);
+  const key = api.yearSummaryCardSignature(summary, options);
+  if (yearSummaryCardCache.key === key && yearSummaryCardCache.file && yearSummaryCardCache.blob) {
+    return Promise.resolve(yearSummaryCardCache.file);
+  }
+  if (yearSummaryCardCache.key === key && yearSummaryCardCache.promise) {
+    return yearSummaryCardCache.promise;
+  }
+
+  const filename = api.yearSummaryCardFilename(summary.year);
+  yearSummaryCardCache = { key: key, blob: null, file: null, filename: filename, promise: null };
+  const pending = api.renderYearSummaryCard(summary, options).then((blob) => {
+    if (yearSummaryCardCache.key !== key) return null;
+    const file = typeof File === 'function'
+      ? new File([blob], filename, { type: 'image/png' })
+      : blob;
+    yearSummaryCardCache.blob = blob;
+    yearSummaryCardCache.file = file;
+    yearSummaryCardCache.filename = filename;
+    return file;
+  }).catch(() => {
+    if (yearSummaryCardCache.key === key) clearYearSummaryCardCache();
+    return null;
+  });
+  yearSummaryCardCache.promise = pending;
+  return pending;
+}
+
+function downloadYearSummaryCard(blob, filename) {
+  if (!blob) return;
+  downloadBlob(blob, filename || 'goldwinggas-resumen.png');
+}
+
+function onYearSummaryExportClick() {
+  const api = yearSummaryApi();
+  const year = selectedSummaryYear == null ? currentSummaryYear() : selectedSummaryYear;
+  const summary = api ? api.computeYearSummary(state, year) : null;
+  if (!summary || summary.hasData !== true) return;
+
+  const cached = yearSummaryCardCache;
+  const filename = cached.filename
+    || (yearSummaryCardApi() ? yearSummaryCardApi().yearSummaryCardFilename(year) : `goldwinggas-resumen-${year}.png`);
+
+  if (cached.file && yearSummaryExportCanShareFiles()) {
+    try {
+      if (navigator.canShare({ files: [cached.file] })) {
+        const title = typeof t === 'function'
+          ? t('yearSummary.shareTitle', { year })
+          : `Resumen ${year}`;
+        const text = typeof t === 'function'
+          ? t('yearSummary.shareText', { year })
+          : `Resumen ${year} · GoldwingGas`;
+        navigator.share({ files: [cached.file], title: title, text: text }).catch((err) => {
+          if (err && err.name === 'AbortError') return;
+          downloadYearSummaryCard(cached.blob, filename);
+        });
+        return;
+      }
+    } catch (err) {
+      // Share sheet unavailable; fall through to download.
+    }
+  }
+
+  if (cached.blob) {
+    downloadYearSummaryCard(cached.blob, filename);
+    return;
+  }
+
+  prepareYearSummaryCardExport(summary).then((file) => {
+    const blob = yearSummaryCardCache.blob || (file instanceof Blob ? file : null);
+    downloadYearSummaryCard(blob, yearSummaryCardCache.filename || filename);
+  });
+}
+
+function renderYearSummaryExportSlot(summary) {
+  const slot = document.getElementById('year-summary-export-slot');
+  if (!slot) return;
+
+  if (!summary || summary.hasData !== true) {
+    while (slot.firstChild) slot.removeChild(slot.firstChild);
+    clearYearSummaryCardCache();
+    return;
+  }
+
+  let btn = document.getElementById('btn-year-summary-export');
+  if (!btn) {
+    btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'btn-year-summary-export';
+    btn.className = 'btn btn-primary btn-sm year-summary-export-btn';
+    btn.addEventListener('click', onYearSummaryExportClick);
+    slot.appendChild(btn);
+  }
+  btn.hidden = false;
+  btn.disabled = false;
+  btn.textContent = yearSummaryExportLabel();
+  prepareYearSummaryCardExport(summary);
+}
+
 function renderYearSummaryCard() {
   const card = document.getElementById('year-summary-card');
   if (!card) return;
@@ -1175,6 +1316,7 @@ function renderYearSummaryCard() {
         : `Aún no hay cargas reales registradas en ${year}`;
     }
     if (bodyEl) bodyEl.hidden = true;
+    renderYearSummaryExportSlot(summary);
     return;
   }
 
@@ -1256,6 +1398,8 @@ function renderYearSummaryCard() {
       maintEl.textContent = '';
     }
   }
+
+  renderYearSummaryExportSlot(summary);
 }
 
 // Update Odometer display in the header (mechanical drum look)
@@ -3862,7 +4006,7 @@ function downloadBlob(blob, filename) {
   link.href = url;
   link.download = filename;
   link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 function backupFilename() {

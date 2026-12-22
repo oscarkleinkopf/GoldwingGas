@@ -247,6 +247,13 @@ describe('year summary wiring', () => {
     assert.ok(summaryAt >= 0 && appAt > summaryAt);
   });
 
+  it('loads year-summary-card.js after year-summary.js and before app.js', () => {
+    const summaryAt = indexHtml.indexOf('js/year-summary.js');
+    const cardAt = indexHtml.indexOf('js/year-summary-card.js');
+    const appAt = indexHtml.indexOf('app.js');
+    assert.ok(summaryAt >= 0 && cardAt > summaryAt && appAt > cardAt);
+  });
+
   it('re-renders the annual card from updateUI and uses textContent', () => {
     assert.match(appJs, /function renderYearSummaryCard\(/);
     assert.match(appJs, /renderYearSummaryCard\(\)/);

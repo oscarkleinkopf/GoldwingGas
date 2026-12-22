@@ -306,6 +306,10 @@ body {
   display: none;
 }
 
+.year-summary-export-btn {
+  white-space: nowrap;
+}
+
 .year-summary-metrics {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
