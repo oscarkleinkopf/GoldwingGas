@@ -1,0 +1,250 @@
+/* GoldwingGas — honest OCR drafts, seed flags, and corrupted-storage recovery (browser + Node). */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) {
+    module.exports = api;
+  }
+  if (root) {
+    root.GoldwingHonestData = api;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  const STATE_KEY = 'goldwing_gas_state';
+  const CORRUPTED_BACKUP_KEY = 'goldwing_gas_state_corrupted_backup';
+
+  function isBlank(value) {
+    return value === null || value === undefined || value === '';
+  }
+
+  function honestOcrDate(value) {
+    if (typeof value !== 'string') return '';
+    const trimmed = value.trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : '';
+  }
+
+  function honestOcrOdometer(value) {
+    if (isBlank(value)) return null;
+    const n = typeof value === 'number' ? value : parseInt(String(value).replace(/[^\d-]/g, ''), 10);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return n;
+  }
+
+  function honestOcrLiters(value) {
+    if (isBlank(value)) return null;
+    const n = typeof value === 'number' ? value : parseFloat(String(value).replace(',', '.'));
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return n;
+  }
+
+  function honestOcrCost(value) {
+    if (isBlank(value)) return null;
+    const n = typeof value === 'number' ? value : parseInt(String(value).replace(/[^\d-]/g, ''), 10);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return n;
+  }
+
+  function honestOcrStation(value) {
+    if (typeof value !== 'string') return '';
+    return value.trim();
+  }
+
+  function buildHonestBatchFuelLog(parsed, extras) {
+    const src = parsed && typeof parsed === 'object' ? parsed : {};
+    const extra = extras && typeof extras === 'object' ? extras : {};
+    return {
+      id: extra.id || '',
+      date: honestOcrDate(src.date),
+      odometer: honestOcrOdometer(src.odometer),
+      liters: honestOcrLiters(src.liters),
+      cost: honestOcrCost(src.cost),
+      type: extra.type || 'Turismo',
+      station: honestOcrStation(src.station),
+      notes: extra.notes || '',
+      photoId: extra.photoId || '',
+      image: extra.image || ''
+    };
+  }
+
+  function hasConfirmedOdometer(value) {
+    if (value === 0 || value === '0') return true;
+    return honestOcrOdometer(value) !== null;
+  }
+
+  function batchFuelMissingFields(log) {
+    const missing = [];
+    if (!log || !honestOcrDate(log.date)) missing.push('date');
+    if (!log || !hasConfirmedOdometer(log.odometer)) missing.push('odometer');
+    if (!log || honestOcrLiters(log.liters) === null) missing.push('liters');
+    if (!log || honestOcrCost(log.cost) === null) missing.push('cost');
+    return missing;
+  }
+
+  function isBatchFuelLogReady(log) {
+    return batchFuelMissingFields(log).length === 0;
+  }
+
+  function applyBatchFuelReviewEdits(log, edits) {
+    const next = { ...(log || {}) };
+    const src = edits && typeof edits === 'object' ? edits : {};
+    if (Object.prototype.hasOwnProperty.call(src, 'date')) next.date = honestOcrDate(src.date);
+    if (Object.prototype.hasOwnProperty.call(src, 'odometer')) {
+      const raw = src.odometer;
+      if (raw === 0 || raw === '0') next.odometer = 0;
+      else next.odometer = honestOcrOdometer(raw);
+    }
+    if (Object.prototype.hasOwnProperty.call(src, 'liters')) next.liters = honestOcrLiters(src.liters);
+    if (Object.prototype.hasOwnProperty.call(src, 'cost')) next.cost = honestOcrCost(src.cost);
+    if (Object.prototype.hasOwnProperty.call(src, 'station')) next.station = honestOcrStation(src.station);
+    return next;
+  }
+
+  function formatBatchFuelPreview(parsed) {
+    const log = buildHonestBatchFuelLog(parsed);
+    const dateLabel = log.date || 'Sin fecha';
+    const litersLabel = log.liters === null ? 'Sin litros' : `${log.liters} L`;
+    const odoLabel = log.odometer === null ? 'Sin km' : `${log.odometer} km`;
+    const costLabel = log.cost === null ? 'Sin costo' : `$${log.cost}`;
+    const stationLabel = log.station || 'Sin estación';
+    const missing = batchFuelMissingFields(log);
+    return {
+      dateLabel,
+      litersLabel,
+      odoLabel,
+      costLabel,
+      stationLabel,
+      missing,
+      incomplete: missing.length > 0,
+      text: `${dateLabel} - ${litersLabel} - ${odoLabel} - ${costLabel} - ${stationLabel}`
+    };
+  }
+
+  function isPersistedStateShape(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    const hasFuel = Object.prototype.hasOwnProperty.call(value, 'fuelLogs');
+    const hasMaint = Object.prototype.hasOwnProperty.call(value, 'maintLogs');
+    const hasSettings = Object.prototype.hasOwnProperty.call(value, 'settings');
+    if (!hasFuel && !hasMaint && !hasSettings) return false;
+    if (hasFuel && !Array.isArray(value.fuelLogs)) return false;
+    if (hasMaint && !Array.isArray(value.maintLogs)) return false;
+    if (hasSettings && (typeof value.settings !== 'object' || value.settings === null || Array.isArray(value.settings))) {
+      return false;
+    }
+    return true;
+  }
+
+  function inspectPersistedState(raw) {
+    if (raw === null || raw === undefined || raw === '') {
+      return { status: 'empty' };
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      return { status: 'corrupt', reason: 'parse', error: err };
+    }
+    if (!isPersistedStateShape(parsed)) {
+      return { status: 'corrupt', reason: 'shape', parsed };
+    }
+    return { status: 'ok', parsed };
+  }
+
+  function preserveCorruptedRaw(storage, raw, backupKey) {
+    const key = backupKey || CORRUPTED_BACKUP_KEY;
+    if (!storage || typeof storage.setItem !== 'function') {
+      return { ok: false, key, error: new Error('storage unavailable') };
+    }
+    try {
+      storage.setItem(key, raw);
+      return { ok: true, key };
+    } catch (err) {
+      return { ok: false, key, error: err };
+    }
+  }
+
+  function createEmptySafeState() {
+    return {
+      fuelLogs: [],
+      maintLogs: [],
+      rides: [],
+      shelterChecks: { airFilter: '', fuses: '', radiator: '' },
+      settings: {
+        modelYear: '1978',
+        initialOdo: 0,
+        currency: '$',
+        lastBackupAt: '',
+        lang: 'es',
+        customMaintTypes: []
+      }
+    };
+  }
+
+  function recoverCorruptedStorage(storage, raw) {
+    const original = raw !== undefined ? raw : (storage && typeof storage.getItem === 'function' ? storage.getItem(STATE_KEY) : null);
+    const inspection = inspectPersistedState(original);
+    if (inspection.status !== 'corrupt') {
+      return {
+        recovered: false,
+        inspection,
+        backup: null,
+        state: inspection.status === 'ok' ? inspection.parsed : null,
+        overwroteStateKey: false
+      };
+    }
+    const backup = preserveCorruptedRaw(storage, original);
+    return {
+      recovered: true,
+      inspection,
+      backup,
+      state: createEmptySafeState(),
+      overwroteStateKey: false
+    };
+  }
+
+  function isSeedLogId(id) {
+    return typeof id === 'string' && (id.startsWith('seed-fuel-') || id.startsWith('seed-maint-'));
+  }
+
+  function applyIsSeedFallback(targetState) {
+    if (!targetState || typeof targetState !== 'object') return targetState;
+    const mark = (logs) => {
+      if (!Array.isArray(logs)) return;
+      logs.forEach((log) => {
+        if (!log || typeof log !== 'object') return;
+        if (log.isSeed === true) return;
+        if (log.isSeed === undefined && isSeedLogId(log.id)) {
+          log.isSeed = true;
+        }
+      });
+    };
+    mark(targetState.fuelLogs);
+    mark(targetState.maintLogs);
+    return targetState;
+  }
+
+  function markSeedEntries(logs) {
+    return (Array.isArray(logs) ? logs : []).map((log) => ({ ...log, isSeed: true }));
+  }
+
+  return {
+    STATE_KEY,
+    CORRUPTED_BACKUP_KEY,
+    honestOcrDate,
+    honestOcrOdometer,
+    hasConfirmedOdometer,
+    honestOcrLiters,
+    honestOcrCost,
+    honestOcrStation,
+    buildHonestBatchFuelLog,
+    batchFuelMissingFields,
+    isBatchFuelLogReady,
+    applyBatchFuelReviewEdits,
+    formatBatchFuelPreview,
+    isPersistedStateShape,
+    inspectPersistedState,
+    preserveCorruptedRaw,
+    createEmptySafeState,
+    recoverCorruptedStorage,
+    isSeedLogId,
+    applyIsSeedFallback,
+    markSeedEntries
+  };
+});

@@ -132,6 +132,21 @@
             <i class="fa-solid fa-arrows-rotate"></i> Recargar
           </button>
         </div>
+        <div id="storage-corrupt-banner" class="storage-corrupt-banner" hidden>
+          <div class="storage-corrupt-banner-copy">
+            <strong id="storage-corrupt-banner-title"><i class="fa-solid fa-triangle-exclamation"></i> <span data-i18n="storage.corruptTitle">Datos locales dañados</span></strong>
+            <p id="storage-corrupt-banner-text" data-i18n="storage.corruptText">Los datos locales estaban dañados. Se guardó una copia de respaldo y no se reemplazó el historial. Descarga el respaldo crudo o restaura un JSON.</p>
+          </div>
+          <div class="storage-corrupt-banner-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-storage-corrupt-download">
+              <i class="fa-solid fa-download"></i> <span data-i18n="storage.downloadRaw">Descargar respaldo crudo</span>
+            </button>
+            <button type="button" class="btn btn-neutral btn-sm" id="btn-storage-corrupt-restore">
+              <i class="fa-solid fa-file-import"></i> <span data-i18n="storage.restoreJson">Restaurar JSON</span>
+            </button>
+            <button type="button" class="btn btn-neutral btn-sm" id="btn-storage-corrupt-continue" data-i18n="storage.continueEmpty">Continuar vacío</button>
+          </div>
+        </div>
         <div id="backup-banner" class="backup-banner" hidden>
           <div class="backup-banner-copy">
             <strong id="backup-banner-title"><i class="fa-solid fa-shield-halved"></i> <span data-i18n="backup.pendingTitle">Respaldo pendiente</span></strong>
@@ -1157,6 +1172,7 @@
   <script src="js/i18n.js"></script>
   <script src="js/ocr-enhance.js"></script>
   <script src="js/report.js"></script>
+  <script src="js/honest-data.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -37,18 +37,21 @@ const MAINTENANCE_SCHEDULES = {
 
 // Seed Data for GL-1000 (if local storage is empty)
 const SEED_FUEL_LOGS = [
-  { id: 'seed-fuel-1', date: '2026-05-15', odometer: 45150, liters: 15.2, cost: 16500, type: 'Turismo', station: 'Shell Apoquindo', notes: 'Carga inicial', photoId: '', image: '' },
-  { id: 'seed-fuel-2', date: '2026-05-28', odometer: 45360, liters: 14.8, cost: 16100, type: 'Ciudad', station: 'Copec Vitacura', notes: 'Ruta urbana', photoId: '', image: '' },
-  { id: 'seed-fuel-3', date: '2026-06-10', odometer: 45610, liters: 16.5, cost: 18000, type: 'Autopista', station: 'Shell Ruta 68', notes: 'Viaje a Viña', photoId: '', image: '' },
-  { id: 'seed-fuel-4', date: '2026-06-25', odometer: 45840, liters: 15.0, cost: 16300, type: 'Turismo', station: 'Petrobras', notes: 'Paseo de fin de semana', photoId: '', image: '' }
+  { id: 'seed-fuel-1', date: '2026-05-15', odometer: 45150, liters: 15.2, cost: 16500, type: 'Turismo', station: 'Shell Apoquindo', notes: 'Carga inicial', photoId: '', image: '', isSeed: true },
+  { id: 'seed-fuel-2', date: '2026-05-28', odometer: 45360, liters: 14.8, cost: 16100, type: 'Ciudad', station: 'Copec Vitacura', notes: 'Ruta urbana', photoId: '', image: '', isSeed: true },
+  { id: 'seed-fuel-3', date: '2026-06-10', odometer: 45610, liters: 16.5, cost: 18000, type: 'Autopista', station: 'Shell Ruta 68', notes: 'Viaje a Viña', photoId: '', image: '', isSeed: true },
+  { id: 'seed-fuel-4', date: '2026-06-25', odometer: 45840, liters: 15.0, cost: 16300, type: 'Turismo', station: 'Petrobras', notes: 'Paseo de fin de semana', photoId: '', image: '', isSeed: true }
 ];
 
 const SEED_MAINT_LOGS = [
-  { id: 'seed-maint-1', date: '2026-05-10', type: 'Correas de Distribución', odometer: 45000, cost: 120000, notes: 'Se instalaron correas Gates nuevas y tensores. Crítico para motor GL-1000.', photoId: '', image: '' },
-  { id: 'seed-maint-2', date: '2026-05-10', type: 'Cambio de Aceite y Filtro', odometer: 45000, cost: 35000, notes: 'Aceite Liqui Moly 20W-50 mineral y filtro de aceite original.', photoId: '', image: '' },
-  { id: 'seed-maint-3', date: '2026-05-12', type: 'Sincronización Carburadores', odometer: 45050, cost: 50000, notes: 'Sincronización de los 4 carburadores Keihin con vacuómetro. Quedó ralentí muy parejo.', photoId: '', image: '' },
-  { id: 'seed-maint-4', date: '2026-05-12', type: 'Ajuste de Válvulas', odometer: 45050, cost: 25000, notes: 'Ajuste de holgura de válvulas (Admisión: 0.10mm, Escape: 0.13mm).', photoId: '', image: '' }
+  { id: 'seed-maint-1', date: '2026-05-10', type: 'Correas de Distribución', odometer: 45000, cost: 120000, notes: 'Se instalaron correas Gates nuevas y tensores. Crítico para motor GL-1000.', photoId: '', image: '', isSeed: true },
+  { id: 'seed-maint-2', date: '2026-05-10', type: 'Cambio de Aceite y Filtro', odometer: 45000, cost: 35000, notes: 'Aceite Liqui Moly 20W-50 mineral y filtro de aceite original.', photoId: '', image: '', isSeed: true },
+  { id: 'seed-maint-3', date: '2026-05-12', type: 'Sincronización Carburadores', odometer: 45050, cost: 50000, notes: 'Sincronización de los 4 carburadores Keihin con vacuómetro. Quedó ralentí muy parejo.', photoId: '', image: '', isSeed: true },
+  { id: 'seed-maint-4', date: '2026-05-12', type: 'Ajuste de Válvulas', odometer: 45050, cost: 25000, notes: 'Ajuste de holgura de válvulas (Admisión: 0.10mm, Escape: 0.13mm).', photoId: '', image: '', isSeed: true }
 ];
+
+let localStorageCorruption = null;
+let pendingBatchFuelReviews = [];
 
 // Initialize Application
 document.addEventListener('DOMContentLoaded', () => {
@@ -76,6 +79,8 @@ async function bootApp() {
   
   if (typeof applyI18n === 'function') applyI18n();
   updateUI();
+  initStorageCorruptionUi();
+  showStorageCorruptionNotice();
   consumeSharedGpxInbox();
   initFileLaunchHandler();
 }
@@ -447,29 +452,67 @@ function persistableState() {
   return clone;
 }
 
+function honestDataApi() {
+  return typeof GoldwingHonestData !== 'undefined' ? GoldwingHonestData : null;
+}
+
 // Load state from localStorage or seed
 async function loadData() {
+  const api = honestDataApi();
   const savedState = localStorage.getItem('goldwing_gas_state');
-  if (savedState) {
-    try {
-      state = JSON.parse(savedState);
-      ensureSettingsDefaults();
-      ensureLogIds(state.fuelLogs || (state.fuelLogs = []));
-      ensureLogIds(state.maintLogs || (state.maintLogs = []));
-      const moved = await migrateEmbeddedPhotosToIdb();
-      if (moved > 0) saveData();
-    } catch (e) {
-      console.error('Error al cargar datos de localStorage. Iniciando con semillas.', e);
-      seedState();
-    }
+  let inspection;
+  if (api) {
+    inspection = api.inspectPersistedState(savedState);
+  } else if (!savedState) {
+    inspection = { status: 'empty' };
   } else {
-    seedState();
+    try {
+      inspection = { status: 'ok', parsed: JSON.parse(savedState) };
+    } catch (e) {
+      inspection = { status: 'corrupt', reason: 'parse' };
+    }
   }
+
+  if (inspection.status === 'ok') {
+    state = inspection.parsed;
+    localStorageCorruption = null;
+    ensureSettingsDefaults();
+    if (api) api.applyIsSeedFallback(state);
+    ensureLogIds(state.fuelLogs || (state.fuelLogs = []));
+    ensureLogIds(state.maintLogs || (state.maintLogs = []));
+    const moved = await migrateEmbeddedPhotosToIdb();
+    if (moved > 0) saveData();
+    return;
+  }
+
+  if (inspection.status === 'corrupt') {
+    console.error('Datos locales corruptos. Se conservó una copia de respaldo y no se sobrescribió goldwing_gas_state.');
+    const recovery = api
+      ? api.recoverCorruptedStorage(localStorage, savedState)
+      : { state: { fuelLogs: [], maintLogs: [], rides: [], shelterChecks: { airFilter: '', fuses: '', radiator: '' }, settings: { modelYear: '1978', initialOdo: 0, currency: '$', lastBackupAt: '', lang: 'es', customMaintTypes: [] } }, backup: { ok: false, key: 'goldwing_gas_state_corrupted_backup' } };
+    if (!api) {
+      try {
+        localStorage.setItem('goldwing_gas_state_corrupted_backup', savedState);
+        recovery.backup = { ok: true, key: 'goldwing_gas_state_corrupted_backup' };
+      } catch (backupErr) {
+        console.error('No se pudo guardar el respaldo de datos corruptos', backupErr);
+      }
+    }
+    state = recovery.state;
+    localStorageCorruption = {
+      backupKey: (recovery.backup && recovery.backup.key) || 'goldwing_gas_state_corrupted_backup',
+      backupOk: !!(recovery.backup && recovery.backup.ok)
+    };
+    ensureSettingsDefaults();
+    return;
+  }
+
+  seedState();
 }
 
 function seedState() {
-  state.fuelLogs = SEED_FUEL_LOGS.map((log) => ({ ...log }));
-  state.maintLogs = SEED_MAINT_LOGS.map((log) => ({ ...log }));
+  state.fuelLogs = SEED_FUEL_LOGS.map((log) => ({ ...log, isSeed: true }));
+  state.maintLogs = SEED_MAINT_LOGS.map((log) => ({ ...log, isSeed: true }));
   state.rides = [];
   state.shelterChecks = { airFilter: '', fuses: '', radiator: '' };
   state.settings = {
@@ -484,6 +527,9 @@ function seedState() {
 }
 
 function saveData() {
+  if (localStorageCorruption && !localStorageCorruption.acknowledged) {
+    return;
+  }
   try {
     localStorage.setItem('goldwing_gas_state', JSON.stringify(persistableState()));
   } catch (e) {
@@ -1233,7 +1279,12 @@ function renderFuelLogsTable() {
   
   displayLogs.forEach(log => {
     const originalIndex = state.fuelLogs.indexOf(log);
-    const dateFormatted = new Date(log.date).toLocaleDateString(dateLocale, { timeZone: 'UTC' });
+    const dateFormatted = log.date
+      ? new Date(log.date).toLocaleDateString(dateLocale, { timeZone: 'UTC' })
+      : '—';
+    const odoNum = Number(log.odometer);
+    const litersNum = Number(log.liters);
+    const costNum = Number(log.cost);
     const efficiencyDisplay = log.efficiency 
       ? `<strong>${log.efficiency.toFixed(2)}</strong> km/L<br><span class="text-muted">${(100/log.efficiency).toFixed(2)} L/100km</span>`
       : `<span class="text-muted">${typeof t === 'function' ? t('table.fuel.initialLoad') : 'N/A (Carga inicial)'}</span>`;
@@ -1250,9 +1301,9 @@ function renderFuelLogsTable() {
     const typeClass = cssToken(log.type);
     tr.innerHTML = `
       <td>${dateFormatted}</td>
-      <td><strong>${log.odometer.toLocaleString()} km</strong></td>
-      <td>${log.liters.toFixed(2)} L</td>
-      <td>${currency}${log.cost.toLocaleString()}</td>
+      <td><strong>${Number.isFinite(odoNum) ? odoNum.toLocaleString() : '—'} km</strong></td>
+      <td>${Number.isFinite(litersNum) ? litersNum.toFixed(2) : '—'} L</td>
+      <td>${currency}${Number.isFinite(costNum) ? costNum.toLocaleString() : '—'}</td>
       <td>${efficiencyDisplay}${gpsNote}</td>
       <td>${hasPhoto}</td>
       <td><span class="tag-badge ${typeClass}">${escapeHtml(log.type)}</span>${log.station ? '<br><small class="text-muted">' + escapeHtml(log.station) + '</small>' : ''}${log.notes ? '<p class="text-muted" style="font-size: 0.75rem; margin-top:2px;">' + escapeHtml(log.notes) + '</p>' : ''}</td>
@@ -1740,6 +1791,8 @@ function initFormListeners() {
         const importedState = JSON.parse(event.target.result);
         const ok = await importBackupPayload(importedState);
         if (ok) {
+          localStorageCorruption = null;
+          hideStorageCorruptionNotice();
           updateUI();
           alert('¡Datos respaldados cargados correctamente!');
         } else {
@@ -2540,9 +2593,11 @@ function initBatchImporter() {
   
   if (finishBtn) {
     finishBtn.addEventListener('click', () => {
+      if (!commitPendingBatchFuelReviews()) return;
       const currentInitialOdo = parseInt(state.settings.initialOdo) || 0;
       if (currentInitialOdo === 0 && state.fuelLogs.length > 0) {
-        state.settings.initialOdo = Math.min(...state.fuelLogs.map(l => l.odometer));
+        const odos = state.fuelLogs.map((l) => parseInt(l.odometer, 10)).filter((n) => Number.isFinite(n));
+        if (odos.length) state.settings.initialOdo = Math.min(...odos);
       }
       saveData();
       updateUI();
@@ -2553,6 +2608,10 @@ function initBatchImporter() {
   
   if (closeBtn) {
     closeBtn.addEventListener('click', () => {
+      if (pendingBatchFuelReviews.length > 0) {
+        notifyUser(typeof t === 'function' ? t('batch.pendingReview') : 'Hay boletas con campos faltantes. Complétalas o pulsa Finalizar y Guardar después de revisarlas.', 'error');
+        return;
+      }
       document.getElementById('modal-batch-process').classList.remove('open');
     });
   }
@@ -2570,6 +2629,7 @@ async function processBatchFiles(files) {
   
   modal.classList.add('open');
   resultsList.innerHTML = '';
+  pendingBatchFuelReviews = [];
   finishFooter.style.display = 'none';
   closeBtn.style.display = 'none';
   progressBar.style.width = '0%';
@@ -2669,23 +2729,47 @@ async function processBatchFiles(files) {
             statusDiv.style.borderLeftColor = 'var(--accent-gold)';
             statusDiv.innerHTML = `<strong>${escapeHtml(file.name)}</strong>: <span style="color: var(--accent-gold);">Omitido.</span> Boleta de bencina duplicada en odómetro (${parsed.odometer.toLocaleString()} km).`;
           } else {
-            const fuelLog = {
-              id: createLogId(),
-              date: parsed.date || new Date().toISOString().split('T')[0],
-              odometer: parsed.odometer || (state.fuelLogs.length > 0 ? Math.max(...state.fuelLogs.map(l => l.odometer)) : parseInt(state.settings.initialOdo)),
-              liters: parsed.liters || 15.0,
-              cost: parsed.cost || 16000,
-              type: 'Turismo',
-              station: parsed.station || 'Gasolinera Detectada',
-              notes: 'Importado de foto antigua',
-              photoId: '',
-              image: ''
-            };
+            const api = honestDataApi();
+            const fuelLog = api
+              ? api.buildHonestBatchFuelLog(parsed, {
+                id: createLogId(),
+                notes: 'Importado de foto antigua'
+              })
+              : {
+                id: createLogId(),
+                date: parsed.date || '',
+                odometer: parsed.odometer || null,
+                liters: parsed.liters || null,
+                cost: parsed.cost || null,
+                type: 'Turismo',
+                station: parsed.station || '',
+                notes: 'Importado de foto antigua',
+                photoId: '',
+                image: ''
+              };
             await attachPhotoToLog(fuelLog, base64);
-            state.fuelLogs.push(fuelLog);
-            
-            statusDiv.style.borderLeftColor = 'var(--accent-green)';
-            statusDiv.innerHTML = `<strong>${escapeHtml(file.name)}</strong>: <span style="color: var(--accent-green);">[Bencina]</span> ${parsed.date ? formatDateString(parsed.date) : 'Hoy'} - ${parsed.liters ? parsed.liters + ' L' : '15 L'} - ${parsed.odometer ? parsed.odometer.toLocaleString() + ' km' : 'Sin km'} - $${parsed.cost ? parsed.cost.toLocaleString() : '0'}`;
+            const preview = api ? api.formatBatchFuelPreview(fuelLog) : { text: '', incomplete: true };
+            const previewDate = fuelLog.date ? formatDateString(fuelLog.date) : 'Sin fecha';
+            const previewLiters = fuelLog.liters ? `${fuelLog.liters} L` : 'Sin litros';
+            const previewOdo = fuelLog.odometer ? `${Number(fuelLog.odometer).toLocaleString()} km` : 'Sin km';
+            const previewCost = fuelLog.cost ? `$${Number(fuelLog.cost).toLocaleString()}` : 'Sin costo';
+            const previewStation = fuelLog.station ? escapeHtml(fuelLog.station) : 'Sin estación';
+
+            if (api ? api.isBatchFuelLogReady(fuelLog) : false) {
+              state.fuelLogs.push(fuelLog);
+              statusDiv.style.borderLeftColor = 'var(--accent-green)';
+              statusDiv.innerHTML = `<strong>${escapeHtml(file.name)}</strong>: <span style="color: var(--accent-green);">[Bencina]</span> ${previewDate} - ${previewLiters} - ${previewOdo} - ${previewCost} - ${previewStation}`;
+            } else {
+              pendingBatchFuelReviews.push({ log: fuelLog, fileName: file.name });
+              renderBatchFuelReviewCard(statusDiv, fuelLog, file.name, {
+                previewDate,
+                previewLiters,
+                previewOdo,
+                previewCost,
+                previewStation,
+                previewText: preview.text
+              });
+            }
           }
         }
         successCount++;
@@ -2708,6 +2792,166 @@ async function processBatchFiles(files) {
   countLabel.textContent = `Proceso finalizado. ${successCount} exitosos de ${total} archivos.`;
   finishFooter.style.display = 'block';
   closeBtn.style.display = 'block';
+}
+
+function renderBatchFuelReviewCard(statusDiv, log, fileName, preview) {
+  const missing = honestDataApi() ? honestDataApi().batchFuelMissingFields(log) : ['date', 'odometer', 'liters', 'cost'];
+  statusDiv.style.borderLeftColor = 'var(--accent-red)';
+  statusDiv.classList.add('batch-review-card', 'is-incomplete');
+  statusDiv.dataset.batchReviewId = log.id;
+  statusDiv.innerHTML = '';
+
+  const title = document.createElement('strong');
+  title.textContent = fileName;
+  const summary = document.createElement('div');
+  summary.innerHTML = `<span style="color: var(--accent-red);">[Bencina · faltan datos]</span> ${escapeHtml(preview.previewDate)} - ${escapeHtml(preview.previewLiters)} - ${escapeHtml(preview.previewOdo)} - ${escapeHtml(preview.previewCost)} - ${preview.previewStation}`;
+  const hint = document.createElement('p');
+  hint.className = 'text-muted';
+  hint.style.margin = '6px 0';
+  hint.textContent = typeof t === 'function' ? t('batch.reviewHint') : 'El OCR no leyó todos los campos. Completa los valores reales antes de guardar.';
+
+  const grid = document.createElement('div');
+  grid.className = 'batch-review-grid';
+
+  const fields = [
+    { key: 'date', label: 'Fecha', type: 'date', value: log.date || '' },
+    { key: 'odometer', label: 'Odómetro (km)', type: 'number', value: log.odometer == null ? '' : String(log.odometer) },
+    { key: 'liters', label: 'Litros', type: 'number', value: log.liters == null ? '' : String(log.liters), step: '0.01' },
+    { key: 'cost', label: 'Costo', type: 'number', value: log.cost == null ? '' : String(log.cost) },
+    { key: 'station', label: 'Estación', type: 'text', value: log.station || '' }
+  ];
+
+  fields.forEach((field) => {
+    const wrap = document.createElement('label');
+    wrap.className = 'batch-review-field';
+    wrap.textContent = field.label;
+    const input = document.createElement('input');
+    input.className = 'form-control';
+    input.type = field.type;
+    input.dataset.field = field.key;
+    input.value = field.value;
+    if (field.step) input.step = field.step;
+    if (missing.includes(field.key)) input.classList.add('is-missing');
+    wrap.appendChild(input);
+    grid.appendChild(wrap);
+  });
+
+  statusDiv.appendChild(title);
+  statusDiv.appendChild(summary);
+  statusDiv.appendChild(hint);
+  statusDiv.appendChild(grid);
+}
+
+function syncPendingBatchFuelReviewsFromDom() {
+  const api = honestDataApi();
+  pendingBatchFuelReviews = pendingBatchFuelReviews.map((item) => {
+    const card = document.querySelector(`[data-batch-review-id="${item.log.id}"]`);
+    if (!card || !api) return item;
+    const edits = {};
+    card.querySelectorAll('[data-field]').forEach((input) => {
+      edits[input.dataset.field] = input.value;
+    });
+    const nextLog = api.applyBatchFuelReviewEdits(item.log, edits);
+    nextLog.id = item.log.id;
+    nextLog.photoId = item.log.photoId;
+    nextLog.image = item.log.image;
+    nextLog.notes = item.log.notes;
+    nextLog.type = item.log.type;
+    return { ...item, log: nextLog };
+  });
+}
+
+function highlightPendingBatchFuelReviews() {
+  const api = honestDataApi();
+  pendingBatchFuelReviews.forEach((item) => {
+    const card = document.querySelector(`[data-batch-review-id="${item.log.id}"]`);
+    if (!card) return;
+    const missing = api ? api.batchFuelMissingFields(item.log) : [];
+    card.classList.toggle('is-incomplete', missing.length > 0);
+    card.querySelectorAll('[data-field]').forEach((input) => {
+      input.classList.toggle('is-missing', missing.includes(input.dataset.field));
+    });
+  });
+}
+
+function commitPendingBatchFuelReviews() {
+  if (!pendingBatchFuelReviews.length) return true;
+  syncPendingBatchFuelReviewsFromDom();
+  const api = honestDataApi();
+  const incomplete = pendingBatchFuelReviews.filter((item) => !(api && api.isBatchFuelLogReady(item.log)));
+  if (incomplete.length) {
+    highlightPendingBatchFuelReviews();
+    notifyUser(typeof t === 'function' ? t('batch.missingFields') : 'Completa fecha, odómetro, litros y costo de cada boleta antes de guardar. No se inventan valores.', 'error');
+    return false;
+  }
+  pendingBatchFuelReviews.forEach((item) => {
+    state.fuelLogs.push(item.log);
+  });
+  pendingBatchFuelReviews = [];
+  return true;
+}
+
+function hideStorageCorruptionNotice() {
+  const banner = document.getElementById('storage-corrupt-banner');
+  if (banner) banner.hidden = true;
+}
+
+function showStorageCorruptionNotice() {
+  const banner = document.getElementById('storage-corrupt-banner');
+  if (!banner) return;
+  if (!localStorageCorruption) {
+    banner.hidden = true;
+    return;
+  }
+  banner.hidden = false;
+  const text = document.getElementById('storage-corrupt-banner-text');
+  if (text) {
+    const backupOk = localStorageCorruption.backupOk;
+    if (typeof t === 'function') {
+      text.textContent = backupOk ? t('storage.corruptText') : t('storage.corruptTextNoBackup');
+    } else {
+      text.textContent = backupOk
+        ? 'Los datos locales estaban dañados. Se guardó una copia de respaldo y no se reemplazó el historial. Descarga el respaldo crudo o restaura un JSON.'
+        : 'Los datos locales estaban dañados. No se pudieron copiar por falta de espacio, y el historial original no se sobrescribió. Restaura un JSON o descarga lo que quede.';
+    }
+  }
+}
+
+function downloadCorruptedBackup() {
+  const api = honestDataApi();
+  const backupKey = (localStorageCorruption && localStorageCorruption.backupKey)
+    || (api && api.CORRUPTED_BACKUP_KEY)
+    || 'goldwing_gas_state_corrupted_backup';
+  const raw = localStorage.getItem(backupKey) || localStorage.getItem('goldwing_gas_state') || '';
+  if (!raw) {
+    notifyUser(typeof t === 'function' ? t('storage.noRawBackup') : 'No hay un respaldo crudo para descargar.', 'error');
+    return;
+  }
+  const blob = new Blob([raw], { type: 'text/plain;charset=utf-8' });
+  downloadBlob(blob, 'goldwing_gas_state_corrupted_backup.txt');
+}
+
+function initStorageCorruptionUi() {
+  const downloadBtn = document.getElementById('btn-storage-corrupt-download');
+  const restoreBtn = document.getElementById('btn-storage-corrupt-restore');
+  const continueBtn = document.getElementById('btn-storage-corrupt-continue');
+  if (downloadBtn) {
+    downloadBtn.addEventListener('click', () => downloadCorruptedBackup());
+  }
+  if (restoreBtn) {
+    restoreBtn.addEventListener('click', () => {
+      const input = document.getElementById('input-import-data');
+      if (input) input.click();
+    });
+  }
+  if (continueBtn) {
+    continueBtn.addEventListener('click', () => {
+      if (localStorageCorruption) localStorageCorruption.acknowledged = true;
+      hideStorageCorruptionNotice();
+      saveData();
+      updateUI();
+    });
+  }
 }
 
 // Promise wrapper for reading files
@@ -2945,7 +3189,7 @@ function extractFuelOcrProperties(text) {
   }
   
   let station = typeof detectFuelStation === 'function' ? detectFuelStation(normalized) : '';
-  if (!station) station = 'Gasolinera';
+  if (!station) station = '';
   
   return { date, odometer, liters, cost, station };
 }
@@ -3638,6 +3882,8 @@ async function importBackupPayload(importedState) {
   delete next.exportedAt;
   state = next;
   ensureSettingsDefaults();
+  const api = honestDataApi();
+  if (api) api.applyIsSeedFallback(state);
   ensureLogIds(state.fuelLogs);
   ensureLogIds(state.maintLogs);
   if (!Array.isArray(state.rides)) state.rides = [];
@@ -3649,6 +3895,8 @@ async function importBackupPayload(importedState) {
   if (!state.settings.lastBackupAt) {
     state.settings.lastBackupAt = importedState.exportedAt || new Date().toISOString();
   }
+  localStorageCorruption = null;
+  hideStorageCorruptionNotice();
   saveData();
   return true;
 }

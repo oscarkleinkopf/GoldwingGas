@@ -86,4 +86,10 @@ describe('CDN pin + CSP', () => {
     const appAt = indexHtml.indexOf('app.js');
     assert.ok(sanitizeAt >= 0 && appAt > sanitizeAt);
   });
+
+  it('loads honest-data.js before app.js', () => {
+    const honestAt = indexHtml.indexOf('js/honest-data.js');
+    const appAt = indexHtml.indexOf('app.js');
+    assert.ok(honestAt >= 0 && appAt > honestAt);
+  });
 });

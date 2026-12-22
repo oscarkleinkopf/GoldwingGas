@@ -933,6 +933,64 @@ body {
   flex-wrap: wrap;
 }
 
+.storage-corrupt-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 15px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(224, 36, 94, 0.45);
+  background: rgba(224, 36, 94, 0.08);
+}
+
+.storage-corrupt-banner[hidden] {
+  display: none !important;
+}
+
+.storage-corrupt-banner-copy p {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.storage-corrupt-banner-copy strong {
+  color: var(--accent-red);
+}
+
+.storage-corrupt-banner-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.batch-review-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.batch-review-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.batch-review-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.form-control.is-missing {
+  border-color: var(--accent-red);
+  box-shadow: 0 0 0 1px var(--accent-red-glow);
+}
+
 .install-banner,
 .sw-update-banner {
   display: flex;
