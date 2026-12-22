@@ -1183,12 +1183,24 @@ function yearSummaryCardCacheReady(summary) {
   return yearSummaryCardCache.key === key && !!yearSummaryCardCache.file && !!yearSummaryCardCache.blob;
 }
 
+function yearSummaryCardCachePreparing(summary) {
+  const api = yearSummaryCardApi();
+  if (!api || !summary || summary.hasData !== true) return false;
+  const key = api.yearSummaryCardSignature(summary, yearSummaryCardRenderOptions(summary));
+  return yearSummaryCardCache.key === key && !!yearSummaryCardCache.promise && !yearSummaryCardCacheReady(summary);
+}
+
+function yearSummaryExportFailedLabel() {
+  if (typeof t === 'function') return t('yearSummary.exportFailed');
+  return 'No se pudo generar la tarjeta PNG. Inténtalo de nuevo.';
+}
+
 function syncYearSummaryExportButton(summary) {
   const btn = document.getElementById('btn-year-summary-export');
   if (!btn) return;
-  const ready = yearSummaryCardCacheReady(summary);
-  btn.disabled = !ready;
-  btn.textContent = ready ? yearSummaryExportLabel() : yearSummaryExportPreparingLabel();
+  const preparing = yearSummaryCardCachePreparing(summary);
+  btn.disabled = preparing;
+  btn.textContent = preparing ? yearSummaryExportPreparingLabel() : yearSummaryExportLabel();
 }
 
 function clearYearSummaryCardCache() {
@@ -1234,7 +1246,10 @@ function prepareYearSummaryCardExport(summary) {
     yearSummaryCardCache.filename = filename;
     return file;
   }).catch(() => {
-    if (yearSummaryCardCache.key === key) clearYearSummaryCardCache();
+    if (yearSummaryCardCache.key === key) {
+      clearYearSummaryCardCache();
+      syncYearSummaryExportButton(summary);
+    }
     return null;
   });
   yearSummaryCardCache.promise = pending;
@@ -1280,6 +1295,20 @@ function onYearSummaryExportClick() {
     downloadYearSummaryCard(cached.blob, filename);
     return;
   }
+
+  const btn = document.getElementById('btn-year-summary-export');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = yearSummaryExportPreparingLabel();
+  }
+  prepareYearSummaryCardExport(summary).then((file) => {
+    syncYearSummaryExportButton(summary);
+    if (file && yearSummaryCardCache.blob) {
+      downloadYearSummaryCard(yearSummaryCardCache.blob, yearSummaryCardCache.filename || filename);
+      return;
+    }
+    notifyUser(yearSummaryExportFailedLabel(), 'error');
+  });
 }
 
 function renderYearSummaryExportSlot(summary) {
@@ -1478,16 +1507,17 @@ function calculateStats() {
   const maintLogs = realMaintLogs();
   const settingsInitialOdo = parseInt(state.settings.initialOdo) || 0;
   const initialOdo = statsBaselineOdo();
+  const displayFloorOdo = hasSeedLogs() ? initialOdo : settingsInitialOdo;
   
-  let currentOdo = settingsInitialOdo;
+  let currentOdo = displayFloorOdo;
   let totalDist = 0;
   let totalFuel = 0;
   let totalCost = 0;
   
   if (fuelLogs.length > 0) {
     // Current Odometer is the maximum of real (non-seed) logs
-    const maxFuelOdo = Math.max(...fuelLogs.map(l => l.odometer), initialOdo, settingsInitialOdo);
-    const maxMaintOdo = maintLogs.length > 0 ? Math.max(...maintLogs.map(l => l.odometer), initialOdo, settingsInitialOdo) : Math.max(initialOdo, settingsInitialOdo);
+    const maxFuelOdo = Math.max(...fuelLogs.map(l => l.odometer), initialOdo, displayFloorOdo);
+    const maxMaintOdo = maintLogs.length > 0 ? Math.max(...maintLogs.map(l => l.odometer), initialOdo, displayFloorOdo) : Math.max(initialOdo, displayFloorOdo);
     currentOdo = Math.max(maxFuelOdo, maxMaintOdo);
     
     // Total fuel volume and cost
@@ -1506,7 +1536,7 @@ function calculateStats() {
       })());
   } else if (maintLogs.length > 0) {
     const nonZeroMaintOdos = maintLogs.map(l => l.odometer).filter(o => o > 0);
-    currentOdo = nonZeroMaintOdos.length > 0 ? Math.max(...nonZeroMaintOdos, initialOdo, settingsInitialOdo) : settingsInitialOdo;
+    currentOdo = nonZeroMaintOdos.length > 0 ? Math.max(...nonZeroMaintOdos, initialOdo, displayFloorOdo) : displayFloorOdo;
     const api = dateCsvApi();
     totalDist = api
       ? api.computeTotalDistance(fuelLogs, maintLogs, initialOdo)
@@ -1609,7 +1639,7 @@ function updateMaintenanceStatus(currentOdo) {
     
     // Find last maint log of this type
     const matches = realMaintLogs().filter(l => l.type === type);
-    let lastMaintOdo = parseInt(state.settings.initialOdo) || 0;
+    let lastMaintOdo = statsBaselineOdo();
     let lastMaintDate = 'Nunca registrado';
     
     if (matches.length > 0) {
@@ -2923,8 +2953,9 @@ function initBatchImporter() {
       if (!commitPendingBatchFuelReviews()) return;
       if (!commitPendingBatchMaintReviews()) return;
       const currentInitialOdo = parseInt(state.settings.initialOdo) || 0;
-      if (currentInitialOdo === 0 && state.fuelLogs.length > 0) {
-        const odos = state.fuelLogs.map((l) => parseInt(l.odometer, 10)).filter((n) => Number.isFinite(n) && n > 0);
+      const realLogs = realFuelLogs();
+      if (currentInitialOdo === 0 && realLogs.length > 0) {
+        const odos = realLogs.map((l) => parseInt(l.odometer, 10)).filter((n) => Number.isFinite(n) && n > 0);
         if (odos.length) state.settings.initialOdo = Math.min(...odos);
       }
       saveData();
@@ -3507,8 +3538,8 @@ function extractMaintOcrProperties(text) {
     }
   }
   
-  // Classify maintenance type
-  let type = 'Otro';
+  // Classify maintenance type only when OCR actually matched a service keyword
+  let type = '';
   if (/CORREA/i.test(normalized)) type = 'Correas de Distribución';
   else if (/SINCRONIZ|CARBURAD/i.test(normalized)) type = 'Sincronización Carburadores';
   else if (/VALVUL/i.test(normalized)) type = 'Ajuste de Válvulas';
@@ -3831,7 +3862,7 @@ function updateEfficiencyStyleChart() {
   // Calculate average L/100km by style
   const styles = ['Turismo', 'Ciudad', 'Autopista', 'Deportivo'];
   calculateStats();
-  const initialOdo = parseInt(state.settings.initialOdo) || 0;
+  const initialOdo = statsBaselineOdo();
   const api = dateCsvApi();
   const averages = api
     ? api.efficiencyByStyleAverages(realFuelLogs(), initialOdo, styles)

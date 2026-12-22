@@ -78,5 +78,18 @@ describe('dashboard stats exclude seed rows', () => {
     assert.match(extra, /realMaintLogs\(\)/);
     const styleChart = sliceFn(appJs, 'updateEfficiencyStyleChart');
     assert.match(styleChart, /realFuelLogs\(\)/);
+    assert.match(styleChart, /statsBaselineOdo\(\)/);
+    assert.equal(styleChart.includes('state.settings.initialOdo'), false);
+  });
+
+  it('seed-only header, lamps, and style chart use statsBaselineOdo instead of seed initialOdo', () => {
+    const statsFn = sliceFn(appJs, 'calculateStats', 'updateGauges');
+    assert.match(statsFn, /hasSeedLogs\(\) \? initialOdo : settingsInitialOdo/);
+    assert.match(statsFn, /displayFloorOdo/);
+    const lamps = sliceFn(appJs, 'updateMaintenanceStatus', 'getLampId');
+    assert.match(lamps, /statsBaselineOdo\(\)/);
+    assert.equal(lamps.includes('state.settings.initialOdo'), false);
+    const styleChart = sliceFn(appJs, 'updateEfficiencyStyleChart');
+    assert.match(styleChart, /statsBaselineOdo\(\)/);
   });
 });

@@ -245,12 +245,28 @@ describe('year summary card wiring', () => {
     assert.match(i18nJs, /Preparando tarjeta\.\.\./);
     assert.match(i18nJs, /Preparing card\.\.\./);
     assert.match(appJs, /yearSummaryExportPreparingLabel/);
-    assert.match(appJs, /btn\.disabled = !ready/);
+    assert.match(appJs, /btn\.disabled = preparing/);
     const clickFn = sliceFn(appJs, 'onYearSummaryExportClick');
     assert.match(clickFn, /navigator\.share/);
     assert.match(clickFn, /AbortError/);
     assert.match(clickFn, /downloadYearSummaryCard/);
-    assert.equal(clickFn.includes('prepareYearSummaryCardExport(summary).then'), false);
+  });
+
+  it('re-enables the export button after a PNG render failure and retries on click', () => {
+    const prepareFn = sliceFn(appJs, 'prepareYearSummaryCardExport', 'downloadYearSummaryCard');
+    assert.match(prepareFn, /\.catch\(/);
+    assert.match(prepareFn, /clearYearSummaryCardCache\(\)/);
+    assert.match(prepareFn, /syncYearSummaryExportButton\(summary\)/);
+    const syncFn = sliceFn(appJs, 'syncYearSummaryExportButton', 'clearYearSummaryCardCache');
+    assert.match(syncFn, /yearSummaryCardCachePreparing/);
+    assert.match(syncFn, /btn\.disabled = preparing/);
+    assert.match(syncFn, /yearSummaryExportLabel\(\)/);
+    const clickFn = sliceFn(appJs, 'onYearSummaryExportClick');
+    assert.match(clickFn, /prepareYearSummaryCardExport\(summary\)/);
+    assert.match(clickFn, /yearSummaryExportFailedLabel/);
+    assert.match(clickFn, /notifyUser/);
+    assert.match(i18nJs, /No se pudo generar la tarjeta PNG/);
+    assert.match(i18nJs, /Could not generate the PNG card/);
   });
 
   it('wires optional settings.bikeName into Ajustes and the PNG signature', () => {

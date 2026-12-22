@@ -196,6 +196,26 @@ describe('maintenance batch OCR honesty', () => {
     const finish = appJs.slice(appJs.indexOf("finishBtn.addEventListener('click'"), appJs.indexOf('if (closeBtn)'));
     assert.match(finish, /commitPendingBatchMaintReviews/);
     assert.match(finish, /n > 0/);
+    assert.match(finish, /realFuelLogs\(\)/);
+  });
+
+  it('does not invent Otro when maintenance OCR finds no service keyword', () => {
+    const extractFn = appJs.slice(
+      appJs.indexOf('function extractMaintOcrProperties'),
+      appJs.indexOf('function extractFuelOcrProperties')
+    );
+    assert.match(extractFn, /let type = ''/);
+    assert.equal(extractFn.includes("let type = 'Otro'"), false);
+
+    const unreadType = honest.buildHonestBatchMaintLog({
+      date: '2026-05-10',
+      odometer: 45150,
+      cost: 35000,
+      type: ''
+    });
+    assert.equal(unreadType.type, '');
+    assert.equal(honest.isBatchMaintLogReady(unreadType), false);
+    assert.deepEqual(honest.batchMaintMissingFields(unreadType), ['type']);
   });
 });
 

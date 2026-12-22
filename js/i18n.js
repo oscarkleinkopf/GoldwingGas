@@ -88,6 +88,7 @@ const I18N_MESSAGES = {
     'yearSummary.exportShare': 'Compartir / Descargar tarjeta',
     'yearSummary.exportDownload': 'Descargar tarjeta PNG',
     'yearSummary.exportPreparing': 'Preparando tarjeta...',
+    'yearSummary.exportFailed': 'No se pudo generar la tarjeta PNG. Inténtalo de nuevo.',
     'yearSummary.shareTitle': 'Resumen {year}',
     'yearSummary.shareText': 'Resumen {year} · GoldwingGas'
   },
@@ -179,6 +180,7 @@ const I18N_MESSAGES = {
     'yearSummary.exportShare': 'Share / Download card',
     'yearSummary.exportDownload': 'Download PNG card',
     'yearSummary.exportPreparing': 'Preparing card...',
+    'yearSummary.exportFailed': 'Could not generate the PNG card. Try again.',
     'yearSummary.shareTitle': '{year} summary',
     'yearSummary.shareText': '{year} summary · GoldwingGas'
   }
