@@ -33,6 +33,9 @@ describe('dashboard stats exclude seed rows', () => {
     assert.match(statsFn, /realFuelLogs\(\)/);
     assert.match(statsFn, /realMaintLogs\(\)/);
     assert.match(statsFn, /isSeedLog/);
+    assert.match(statsFn, /statsBaselineOdo\(\)/);
+    assert.match(appJs, /function statsBaselineOdo\(/);
+    assert.match(appJs, /function hasSeedLogs\(/);
     assert.equal(statsFn.includes('state.fuelLogs.reduce'), false);
     assert.equal(statsFn.includes('Math.max(...state.fuelLogs.map'), false);
   });
@@ -60,6 +63,8 @@ describe('dashboard stats exclude seed rows', () => {
     const totalCost = mixedFuel.reduce((sum, log) => sum + log.cost, 0);
     assert.equal(totalFuel, 22);
     assert.equal(totalCost, 24000);
+    // While seed rows remain, the sample initialOdo must not inflate real km.
+    assert.equal(utils.computeTotalDistance(mixedFuel, [], 0), 200);
     assert.equal(utils.computeTotalDistance(mixedFuel, [], 45000), 1200);
   });
 

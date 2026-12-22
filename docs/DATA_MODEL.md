@@ -181,8 +181,8 @@ Si `odometer > 0` y ya existe ese odómetro en `fuelLogs`, la fila se omite. Var
 
 ## Reglas de cálculo relevantes
 
-- Odómetro mostrado: máximo entre fuel, maint e `initialOdo`, excluyendo filas `isSeed: true`.
-- Totales y gauges del tablero (`calculateStats`) ignoran `isSeed: true`. Si solo hay seed, quedan vacíos/honestos.
+- Odómetro mostrado: máximo entre fuel real, maint real e `initialOdo`. Las filas `isSeed: true` no mueven el odómetro del tablero.
+- Totales y gauges del tablero (`calculateStats`) ignoran `isSeed: true`. Si solo hay seed, quedan vacíos/honestos. Mientras existan filas seed, el `initialOdo` de ejemplo no se usa como base de km ni de eficiencia de registros reales.
 - Eficiencia de una carga: `(odoActual − odoAnteriorNoCero) / litros` en km/L.
 - Consumo medio L/100km: `100 / avgKmPerLiter`.
 - Luces de servicio: km desde el último `MaintLog` de ese `type` vs `MAINTENANCE_SCHEDULES[type].interval`.

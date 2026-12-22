@@ -594,6 +594,15 @@ function realMaintLogs() {
   return (state.maintLogs || []).filter((log) => log && !isSeedLog(log));
 }
 
+function hasSeedLogs() {
+  return (state.fuelLogs || []).some(isSeedLog) || (state.maintLogs || []).some(isSeedLog);
+}
+
+function statsBaselineOdo() {
+  if (hasSeedLogs()) return 0;
+  return parseInt(state.settings.initialOdo, 10) || 0;
+}
+
 function getMaxLoggedOdometer(excludeLogId) {
   const initialOdo = parseInt(state.settings.initialOdo, 10) || 0;
   let maxOdo = initialOdo;
@@ -1467,17 +1476,18 @@ function calculateStats() {
 
   const fuelLogs = realFuelLogs();
   const maintLogs = realMaintLogs();
-  const initialOdo = parseInt(state.settings.initialOdo) || 0;
+  const settingsInitialOdo = parseInt(state.settings.initialOdo) || 0;
+  const initialOdo = statsBaselineOdo();
   
-  let currentOdo = initialOdo;
+  let currentOdo = settingsInitialOdo;
   let totalDist = 0;
   let totalFuel = 0;
   let totalCost = 0;
   
   if (fuelLogs.length > 0) {
     // Current Odometer is the maximum of real (non-seed) logs
-    const maxFuelOdo = Math.max(...fuelLogs.map(l => l.odometer), initialOdo);
-    const maxMaintOdo = maintLogs.length > 0 ? Math.max(...maintLogs.map(l => l.odometer), initialOdo) : initialOdo;
+    const maxFuelOdo = Math.max(...fuelLogs.map(l => l.odometer), initialOdo, settingsInitialOdo);
+    const maxMaintOdo = maintLogs.length > 0 ? Math.max(...maintLogs.map(l => l.odometer), initialOdo, settingsInitialOdo) : Math.max(initialOdo, settingsInitialOdo);
     currentOdo = Math.max(maxFuelOdo, maxMaintOdo);
     
     // Total fuel volume and cost
@@ -1496,7 +1506,7 @@ function calculateStats() {
       })());
   } else if (maintLogs.length > 0) {
     const nonZeroMaintOdos = maintLogs.map(l => l.odometer).filter(o => o > 0);
-    currentOdo = nonZeroMaintOdos.length > 0 ? Math.max(...nonZeroMaintOdos, initialOdo) : initialOdo;
+    currentOdo = nonZeroMaintOdos.length > 0 ? Math.max(...nonZeroMaintOdos, initialOdo, settingsInitialOdo) : settingsInitialOdo;
     const api = dateCsvApi();
     totalDist = api
       ? api.computeTotalDistance(fuelLogs, maintLogs, initialOdo)
