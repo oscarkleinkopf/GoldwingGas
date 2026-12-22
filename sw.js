@@ -1,5 +1,5 @@
 /* GoldwingGas — service worker (shell cache for offline / installable PWA) */
-const CACHE_VERSION = 'goldwinggas-v9';
+const CACHE_VERSION = 'goldwinggas-v10';
 const SHARE_INBOX = 'goldwinggas-share-inbox';
 const SHELL_ASSETS = [
   './',
@@ -7,9 +7,11 @@ const SHELL_ASSETS = [
   './style.css',
   './app.js',
   './js/sanitize.js',
+  './js/date-csv-utils.js',
   './js/i18n.js',
   './js/ocr-enhance.js',
   './js/report.js',
+  './js/honest-data.js',
   './manifest.webmanifest',
   './assets/goldwing-art.jpg',
   './assets/goldwing-art-card.jpg',
@@ -37,7 +39,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k !== CACHE_VERSION && k !== SHARE_INBOX).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
