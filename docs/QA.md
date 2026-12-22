@@ -4,7 +4,7 @@ Checklist reproducible antes de merge o deploy. Servir con `python3 -m http.serv
 
 ## Arranque y persistencia
 
-- [ ] Primera carga muestra datos seed (o vacío tras reset).
+- [ ] Primera carga muestra datos seed (o vacío tras reset). El recuadro **Resumen {año}** no usa cifras seed: muestra el estado vacío honesto hasta que haya cargas reales.
 - [ ] Cambiar año/odómetro/moneda en **Ajustes** → Guardar → recargar página → valores persisten.
 - [ ] Cambiar idioma ES ↔ EN → menú y tablas se actualizan → recargar → idioma persiste.
 

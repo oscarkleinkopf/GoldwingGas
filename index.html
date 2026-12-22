@@ -160,6 +160,41 @@
           </div>
         </div>
         <div class="dashboard-grid">
+
+          <div class="card year-summary-card" id="year-summary-card">
+            <div class="year-summary-header">
+              <h2 id="year-summary-title">Resumen 2026</h2>
+              <div class="year-summary-controls">
+                <label class="year-summary-year-label" for="year-summary-year" data-i18n="yearSummary.yearLabel">Año</label>
+                <select id="year-summary-year" class="form-control year-summary-year"></select>
+                <div id="year-summary-export-slot" class="year-summary-export-slot"></div>
+              </div>
+            </div>
+            <p class="year-summary-empty text-muted" id="year-summary-empty" hidden></p>
+            <div class="year-summary-body" id="year-summary-body">
+              <div class="year-summary-metrics">
+                <div class="year-summary-metric">
+                  <span class="year-summary-metric-value" id="year-summary-liters">—</span>
+                  <span class="year-summary-metric-label" data-i18n="yearSummary.liters">Litros</span>
+                </div>
+                <div class="year-summary-metric">
+                  <span class="year-summary-metric-value" id="year-summary-cost">—</span>
+                  <span class="year-summary-metric-label" data-i18n="yearSummary.cost">Gasto total</span>
+                </div>
+                <div class="year-summary-metric">
+                  <span class="year-summary-metric-value" id="year-summary-km">—</span>
+                  <span class="year-summary-metric-label" data-i18n="yearSummary.km">Kilómetros recorridos</span>
+                  <span class="year-summary-km-hint text-muted" id="year-summary-km-hint" hidden></span>
+                </div>
+              </div>
+              <div class="year-summary-secondary" id="year-summary-secondary">
+                <span id="year-summary-fillups"></span>
+                <span id="year-summary-avg-price" hidden></span>
+                <span id="year-summary-gpx" hidden></span>
+                <span id="year-summary-maint" hidden></span>
+              </div>
+            </div>
+          </div>
           
           <!-- Speedometer & Fuel Gauges (Vintage 70s look) -->
           <div class="card gauges-card">
@@ -1174,6 +1209,7 @@
   <script src="js/ocr-enhance.js"></script>
   <script src="js/report.js"></script>
   <script src="js/honest-data.js"></script>
+  <script src="js/year-summary.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -183,3 +183,4 @@ Si `odometer > 0` y ya existe ese odómetro en `fuelLogs`, la fila se omite. Var
 - Eficiencia de una carga: `(odoActual − odoAnteriorNoCero) / litros` en km/L.
 - Consumo medio L/100km: `100 / avgKmPerLiter`.
 - Luces de servicio: km desde el último `MaintLog` de ese `type` vs `MAINTENANCE_SCHEDULES[type].interval`.
+- Resumen anual (`js/year-summary.js`): ignora entradas con `isSeed === true`. El año sale de `YYYY-MM-DD` por regex, no de `Date`. Los km de odómetro excluyen lecturas `0` y no se mezclan con km GPX (`state.rides`). Si no hay base suficiente, los km quedan `null` (la UI muestra `—`).

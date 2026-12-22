@@ -46,7 +46,7 @@ En `bootApp()` (`app.js`, al `DOMContentLoaded`):
 
 | `data-tab` / `id` | Contenido principal |
 |-------------------|---------------------|
-| `tab-dashboard` | Gauges, luces de servicio, stats, gráficos extra, accesos rápidos |
+| `tab-dashboard` | Resumen anual, gauges, luces de servicio, stats, gráficos extra, accesos rápidos |
 | `tab-fuel` | Chart, aditivos, tabla de cargas |
 | `tab-maintenance` | Schedules, shelter guide, tabla de servicios |
 | `tab-panas` | Guía de panas, altitud, bujías |
@@ -69,6 +69,7 @@ Orden aproximado del archivo (útil para ubicar cambios):
 | `initFormListeners` + CRUD modales | Altas/edición/borrado |
 | OCR bencina + OCR mantención | `Tesseract.recognize` + parsers regex |
 | CSV / fechas Excel | `js/date-csv-utils.js` (`parseExcelDate`, números, CSV) + `parseAndImportCSV` |
+| Resumen anual | `js/year-summary.js` (`computeYearSummary`, selector de año en el tablero) |
 | Batch importer | Cola CSV + imágenes con clasificación |
 | Shelter / aditivos / altitud / bujías | Herramientas de especialista |
 

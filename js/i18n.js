@@ -67,7 +67,18 @@ const I18N_MESSAGES = {
     'validation.costPositive': 'El costo debe ser mayor que 0.',
     'validation.costInvalid': 'El costo no puede ser negativo.',
     'validation.warningsTitle': 'Revisa estos avisos:',
-    'validation.continueAnyway': '¿Deseas guardar de todos modos?'
+    'validation.continueAnyway': '¿Deseas guardar de todos modos?',
+    'yearSummary.title': 'Resumen {year}',
+    'yearSummary.yearLabel': 'Año',
+    'yearSummary.liters': 'Litros',
+    'yearSummary.cost': 'Gasto total',
+    'yearSummary.km': 'Kilómetros recorridos',
+    'yearSummary.kmHint': 'Hacen falta al menos dos lecturas de odómetro, o una del año anterior, para calcular km.',
+    'yearSummary.empty': 'Aún no hay cargas reales registradas en {year}',
+    'yearSummary.fillups': '{count} cargas',
+    'yearSummary.avgPrice': '{price}/L promedio',
+    'yearSummary.gpx': 'GPX {km} km · {count} viajes',
+    'yearSummary.maint': 'Mantención {cost} · {count}'
   },
   en: {
     'nav.dashboard': 'Dashboard',
@@ -136,7 +147,18 @@ const I18N_MESSAGES = {
     'validation.costPositive': 'Cost must be greater than 0.',
     'validation.costInvalid': 'Cost cannot be negative.',
     'validation.warningsTitle': 'Please review:',
-    'validation.continueAnyway': 'Save anyway?'
+    'validation.continueAnyway': 'Save anyway?',
+    'yearSummary.title': '{year} summary',
+    'yearSummary.yearLabel': 'Year',
+    'yearSummary.liters': 'Liters',
+    'yearSummary.cost': 'Total spend',
+    'yearSummary.km': 'Kilometers ridden',
+    'yearSummary.kmHint': 'Need at least two odometer readings, or one from the previous year, to compute km.',
+    'yearSummary.empty': 'No real fill-ups recorded in {year} yet',
+    'yearSummary.fillups': '{count} fill-ups',
+    'yearSummary.avgPrice': '{price}/L average',
+    'yearSummary.gpx': 'GPX {km} km · {count} rides',
+    'yearSummary.maint': 'Maintenance {cost} · {count}'
   }
 };
 

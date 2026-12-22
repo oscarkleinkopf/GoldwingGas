@@ -174,6 +174,7 @@ describe('sw.js precache covers local index.html assets', () => {
     const required = localScriptAndStylesheetHrefs(indexHtml);
     assert.ok(required.includes('./js/honest-data.js'));
     assert.ok(required.includes('./js/date-csv-utils.js'));
+    assert.ok(required.includes('./js/year-summary.js'));
     assert.ok(required.includes('./style.css'));
     assert.ok(required.includes('./app.js'));
     for (const asset of required) {
@@ -203,7 +204,8 @@ describe('sw.js precache covers local index.html assets', () => {
       './js/i18n.js',
       './js/ocr-enhance.js',
       './js/report.js',
-      './js/honest-data.js'
+      './js/honest-data.js',
+      './js/year-summary.js'
     ]) {
       assert.ok(shell.includes(file), `${file} missing from SHELL_ASSETS`);
     }
@@ -213,6 +215,7 @@ describe('sw.js precache covers local index.html assets', () => {
     const version = cacheVersionFromSw(swSrc);
     assert.match(version, /^goldwinggas-v\d+$/);
     assert.notEqual(version, 'goldwinggas-v9');
+    assert.notEqual(version, 'goldwinggas-v10');
   });
 
   it('keeps SHARE_INBOX aligned with the cache name read by app.js', () => {

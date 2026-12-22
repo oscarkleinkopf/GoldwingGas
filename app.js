@@ -52,6 +52,8 @@ const SEED_MAINT_LOGS = [
 
 let localStorageCorruption = null;
 let pendingBatchFuelReviews = [];
+let selectedSummaryYear = null;
+let yearSummaryUiBound = false;
 
 // Initialize Application
 document.addEventListener('DOMContentLoaded', () => {
@@ -76,6 +78,7 @@ async function bootApp() {
   initBackupUi();
   initTableFilters();
   initCustomMaintTypes();
+  initYearSummaryUi();
   
   if (typeof applyI18n === 'function') applyI18n();
   updateUI();
@@ -458,6 +461,10 @@ function honestDataApi() {
 
 function dateCsvApi() {
   return typeof GoldwingDateCsv !== 'undefined' ? GoldwingDateCsv : null;
+}
+
+function yearSummaryApi() {
+  return typeof GoldwingYearSummary !== 'undefined' ? GoldwingYearSummary : null;
 }
 
 // Load state from localStorage or seed
@@ -1054,6 +1061,173 @@ function updateUI() {
 
   updateBackupStatus();
   renderRidesList();
+  renderYearSummaryCard();
+}
+
+function summaryLocale() {
+  return typeof getDateLocale === 'function' ? getDateLocale() : 'es-ES';
+}
+
+function currentSummaryYear() {
+  const api = yearSummaryApi();
+  if (api && typeof api.localCalendarYear === 'function') return api.localCalendarYear();
+  return new Date().getFullYear();
+}
+
+function formatSummaryLiters(liters) {
+  if (!Number.isFinite(liters) || liters <= 0) return '—';
+  return `${liters.toLocaleString(summaryLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} L`;
+}
+
+function formatSummaryCost(cost, currency) {
+  if (!Number.isFinite(cost) || cost < 0) return '—';
+  const symbol = currency || '$';
+  return `${symbol}${Math.round(cost).toLocaleString(summaryLocale())}`;
+}
+
+function formatSummaryKm(km) {
+  if (!Number.isFinite(km) || km < 0) return '—';
+  return `${Math.round(km).toLocaleString(summaryLocale())} km`;
+}
+
+function initYearSummaryUi() {
+  const select = document.getElementById('year-summary-year');
+  if (!select || yearSummaryUiBound) return;
+  yearSummaryUiBound = true;
+  select.addEventListener('change', () => {
+    const year = parseInt(select.value, 10);
+    selectedSummaryYear = Number.isInteger(year) ? year : currentSummaryYear();
+    renderYearSummaryCard();
+  });
+}
+
+function renderYearSummaryCard() {
+  const card = document.getElementById('year-summary-card');
+  if (!card) return;
+
+  const api = yearSummaryApi();
+  const yearNow = currentSummaryYear();
+  if (selectedSummaryYear == null) selectedSummaryYear = yearNow;
+
+  const years = api
+    ? api.getAvailableSummaryYears(state, yearNow)
+    : [yearNow];
+  if (!years.includes(selectedSummaryYear)) selectedSummaryYear = yearNow;
+
+  const titleEl = document.getElementById('year-summary-title');
+  const select = document.getElementById('year-summary-year');
+  const emptyEl = document.getElementById('year-summary-empty');
+  const bodyEl = document.getElementById('year-summary-body');
+  const litersEl = document.getElementById('year-summary-liters');
+  const costEl = document.getElementById('year-summary-cost');
+  const kmEl = document.getElementById('year-summary-km');
+  const kmHintEl = document.getElementById('year-summary-km-hint');
+  const fillupsEl = document.getElementById('year-summary-fillups');
+  const avgEl = document.getElementById('year-summary-avg-price');
+  const gpxEl = document.getElementById('year-summary-gpx');
+  const maintEl = document.getElementById('year-summary-maint');
+
+  const year = selectedSummaryYear;
+  if (titleEl) {
+    titleEl.textContent = typeof t === 'function'
+      ? t('yearSummary.title', { year })
+      : `Resumen ${year}`;
+  }
+
+  if (select) {
+    const previous = String(year);
+    while (select.firstChild) select.removeChild(select.firstChild);
+    years.forEach((y) => {
+      const option = document.createElement('option');
+      option.value = String(y);
+      option.textContent = String(y);
+      select.appendChild(option);
+    });
+    select.value = previous;
+  }
+
+  const summary = api
+    ? api.computeYearSummary(state, year)
+    : { hasData: false, fillups: 0, totalLiters: 0, totalCost: 0, avgPricePerLiter: null, odometerKm: null, gpxKm: 0, gpxRides: 0, maintenanceCost: 0, maintenanceCount: 0 };
+
+  if (!summary.hasData) {
+    if (emptyEl) {
+      emptyEl.hidden = false;
+      emptyEl.textContent = typeof t === 'function'
+        ? t('yearSummary.empty', { year })
+        : `Aún no hay cargas reales registradas en ${year}`;
+    }
+    if (bodyEl) bodyEl.hidden = true;
+    return;
+  }
+
+  if (emptyEl) {
+    emptyEl.hidden = true;
+    emptyEl.textContent = '';
+  }
+  if (bodyEl) bodyEl.hidden = false;
+
+  const currency = (state.settings && state.settings.currency) || '$';
+  if (litersEl) litersEl.textContent = formatSummaryLiters(summary.totalLiters);
+  if (costEl) {
+    costEl.textContent = summary.fillups > 0
+      ? formatSummaryCost(summary.totalCost, currency)
+      : '—';
+  }
+  if (kmEl) kmEl.textContent = formatSummaryKm(summary.odometerKm);
+
+  const showKmHint = summary.fillups > 0 && summary.odometerKm == null;
+  if (kmHintEl) {
+    kmHintEl.hidden = !showKmHint;
+    kmHintEl.textContent = showKmHint
+      ? (typeof t === 'function' ? t('yearSummary.kmHint') : 'Hacen falta al menos dos lecturas de odómetro, o una del año anterior, para calcular km.')
+      : '';
+  }
+
+  if (fillupsEl) {
+    fillupsEl.textContent = typeof t === 'function'
+      ? t('yearSummary.fillups', { count: summary.fillups })
+      : `${summary.fillups} cargas`;
+  }
+
+  if (avgEl) {
+    if (summary.avgPricePerLiter != null) {
+      avgEl.hidden = false;
+      const price = formatSummaryCost(summary.avgPricePerLiter, currency);
+      avgEl.textContent = typeof t === 'function'
+        ? t('yearSummary.avgPrice', { price })
+        : `${price}/L promedio`;
+    } else {
+      avgEl.hidden = true;
+      avgEl.textContent = '';
+    }
+  }
+
+  if (gpxEl) {
+    if (summary.gpxRides > 0) {
+      gpxEl.hidden = false;
+      const kmLabel = Number(summary.gpxKm).toLocaleString(summaryLocale(), { maximumFractionDigits: 1 });
+      gpxEl.textContent = typeof t === 'function'
+        ? t('yearSummary.gpx', { km: kmLabel, count: summary.gpxRides })
+        : `GPX ${kmLabel} km · ${summary.gpxRides} viajes`;
+    } else {
+      gpxEl.hidden = true;
+      gpxEl.textContent = '';
+    }
+  }
+
+  if (maintEl) {
+    if (summary.maintenanceCount > 0) {
+      maintEl.hidden = false;
+      const maintCost = formatSummaryCost(summary.maintenanceCost, currency);
+      maintEl.textContent = typeof t === 'function'
+        ? t('yearSummary.maint', { cost: maintCost, count: summary.maintenanceCount })
+        : `Mantención ${maintCost} · ${summary.maintenanceCount}`;
+    } else {
+      maintEl.hidden = true;
+      maintEl.textContent = '';
+    }
+  }
 }
 
 // Update Odometer display in the header (mechanical drum look)
