@@ -34,7 +34,7 @@ Fotos de boletas/notas: IndexedDB **`goldwing_gas_photos`**, store `photos` (cla
 | Campo | Tipo | Notas |
 |-------|------|--------|
 | `id` | string | UUID estable (se genera al crear o al migrar) |
-| `date` | string | `YYYY-MM-DD` |
+| `date` | string | `YYYY-MM-DD` (día civil local; no se convierte con UTC) |
 | `odometer` | number | km; `0` permitido (no entra en dedupe ni en eficiencia) |
 | `liters` | number | litros cargados |
 | `cost` | number | entero en moneda local |
@@ -148,6 +148,10 @@ Fecha;Kilometraje;Litros;Costo;Tipo;Notas
 ### Separadores
 
 Detección automática: tab → `;` → `,` (si hay ambos `,` y `;`, gana `;`).
+
+Los campos pueden ir entre comillas (`"Copec, Ruta 5"`); una comilla dentro del campo se escapa como `""`.
+
+Números: se acepta el formato chileno de miles (`45.150` → `45150`, `$16.500` → `16500`) y decimales con coma o punto (`15,2` / `15.2` → `15.2`).
 
 ### Cabeceras (match flexible, minúsculas)
 

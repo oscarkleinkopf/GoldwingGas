@@ -456,6 +456,10 @@ function honestDataApi() {
   return typeof GoldwingHonestData !== 'undefined' ? GoldwingHonestData : null;
 }
 
+function dateCsvApi() {
+  return typeof GoldwingDateCsv !== 'undefined' ? GoldwingDateCsv : null;
+}
+
 // Load state from localStorage or seed
 async function loadData() {
   const api = honestDataApi();
@@ -549,7 +553,11 @@ function notifyUser(message, type) {
 }
 
 function todayIsoDate() {
-  return new Date().toISOString().split('T')[0];
+  const api = dateCsvApi();
+  if (api) return api.formatLocalIsoDate();
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 function getMaxLoggedOdometer(excludeLogId) {
@@ -575,7 +583,7 @@ function validateFuelLogForm({ date, odometer, liters, cost, logId }) {
   }
   if (isNaN(odometer)) {
     errors.push(typeof t === 'function' ? t('validation.odometerRequired') : 'El odómetro es obligatorio.');
-  } else if (odometer < initialOdo) {
+  } else if ((dateCsvApi() ? dateCsvApi().odometerViolatesInitial(odometer, initialOdo) : (odometer !== 0 && odometer < initialOdo))) {
     const msg = typeof t === 'function' ? t('validation.odometerBelowInitial', { km: initialOdo.toLocaleString() }) : `El kilometraje no puede ser inferior al odómetro inicial (${initialOdo.toLocaleString()} km).`;
     errors.push(msg);
   } else if (odometer > 0) {
@@ -605,7 +613,7 @@ function validateMaintLogForm({ date, odometer, cost, logId }) {
   }
   if (isNaN(odometer)) {
     errors.push(typeof t === 'function' ? t('validation.odometerRequired') : 'El odómetro es obligatorio.');
-  } else if (odometer < initialOdo) {
+  } else if ((dateCsvApi() ? dateCsvApi().odometerViolatesInitial(odometer, initialOdo) : (odometer !== 0 && odometer < initialOdo))) {
     const msg = typeof t === 'function' ? t('validation.odometerBelowInitial', { km: initialOdo.toLocaleString() }) : `El kilometraje no puede ser inferior al odómetro inicial (${initialOdo.toLocaleString()} km).`;
     errors.push(msg);
   } else if (odometer > 0) {
@@ -661,14 +669,23 @@ function isoDateFromGpxTime(raw) {
   if (!raw) return '';
   const d = new Date(raw.trim());
   if (Number.isNaN(d.getTime())) return '';
-  return d.toISOString().split('T')[0];
+  const api = dateCsvApi();
+  return api ? api.formatLocalIsoDate(d) : todayIsoDateFrom(d);
+}
+
+function todayIsoDateFrom(d) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 function addIsoDays(iso, days) {
+  const api = dateCsvApi();
+  if (api) return api.addIsoDays(iso, days);
   const d = new Date(`${iso}T00:00:00Z`);
   if (Number.isNaN(d.getTime())) return '';
   d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().split('T')[0];
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
 
 function parseGpxText(xmlText, fileName) {
@@ -1076,20 +1093,23 @@ function calculateStats() {
     totalFuel = state.fuelLogs.reduce((sum, log) => sum + parseFloat(log.liters || 0), 0);
     totalCost = state.fuelLogs.reduce((sum, log) => sum + parseFloat(log.cost || 0), 0);
     
-    // Total Distance traveled from initial odo (filtering out 0 values)
-    const nonZeroOdos = state.fuelLogs.map(l => l.odometer).filter(o => o > 0);
-    const minFuelOdo = nonZeroOdos.length > 0 ? Math.min(...nonZeroOdos) : initialOdo;
-    const maxFuelOdoVal = Math.max(...state.fuelLogs.map(l => l.odometer));
-    
-    if (minFuelOdo > initialOdo && initialOdo > 0) {
-      totalDist = maxFuelOdoVal - initialOdo;
-    } else {
-      totalDist = maxFuelOdoVal - minFuelOdo;
-    }
+    const api = dateCsvApi();
+    totalDist = api
+      ? api.computeTotalDistance(state.fuelLogs, state.maintLogs, initialOdo)
+      : Math.max(0, (() => {
+        const nonZeroOdos = state.fuelLogs.map(l => l.odometer).filter(o => o > 0);
+        const minFuelOdo = nonZeroOdos.length > 0 ? Math.min(...nonZeroOdos) : initialOdo;
+        const maxFuelOdoVal = Math.max(...state.fuelLogs.map(l => l.odometer));
+        if (minFuelOdo > initialOdo && initialOdo > 0) return maxFuelOdoVal - initialOdo;
+        return maxFuelOdoVal - minFuelOdo;
+      })());
   } else if (state.maintLogs.length > 0) {
     const nonZeroMaintOdos = state.maintLogs.map(l => l.odometer).filter(o => o > 0);
     currentOdo = nonZeroMaintOdos.length > 0 ? Math.max(...nonZeroMaintOdos, initialOdo) : initialOdo;
-    totalDist = currentOdo - initialOdo;
+    const api = dateCsvApi();
+    totalDist = api
+      ? api.computeTotalDistance(state.fuelLogs, state.maintLogs, initialOdo)
+      : Math.max(0, currentOdo - initialOdo);
   }
   
   // Calculate individual fuel efficiencies
@@ -1098,6 +1118,18 @@ function calculateStats() {
   
   for (let i = 0; i < state.fuelLogs.length; i++) {
     const currentOdoVal = state.fuelLogs[i].odometer;
+    const ride = rideForFuelLog(state.fuelLogs[i]);
+    const api = dateCsvApi();
+    if (api) {
+      api.applyGpsEfficiency(state.fuelLogs[i], ride);
+    } else if (ride && ride.distanceKm > 0 && state.fuelLogs[i].liters > 0) {
+      state.fuelLogs[i].gpsKm = ride.distanceKm;
+      state.fuelLogs[i].gpsEfficiency = ride.distanceKm / state.fuelLogs[i].liters;
+    } else {
+      state.fuelLogs[i].gpsKm = null;
+      state.fuelLogs[i].gpsEfficiency = null;
+    }
+
     if (currentOdoVal === 0) {
       state.fuelLogs[i].efficiency = null;
       continue;
@@ -1126,15 +1158,6 @@ function calculateStats() {
       efficiencyCounts++;
     } else {
       state.fuelLogs[i].efficiency = null;
-    }
-
-    const ride = rideForFuelLog(state.fuelLogs[i]);
-    if (ride && ride.distanceKm > 0 && state.fuelLogs[i].liters > 0) {
-      state.fuelLogs[i].gpsKm = ride.distanceKm;
-      state.fuelLogs[i].gpsEfficiency = ride.distanceKm / state.fuelLogs[i].liters;
-    } else {
-      state.fuelLogs[i].gpsKm = null;
-      state.fuelLogs[i].gpsEfficiency = null;
     }
   }
   
@@ -1186,7 +1209,9 @@ function updateMaintenanceStatus(currentOdo) {
       // Sort to get newest
       matches.sort((a, b) => b.odometer - a.odometer);
       lastMaintOdo = matches[0].odometer;
-      lastMaintDate = new Date(matches[0].date).toLocaleDateString('es-ES');
+      lastMaintDate = dateCsvApi()
+        ? dateCsvApi().formatIsoDateUtc(matches[0].date, 'es-ES')
+        : new Date(matches[0].date).toLocaleDateString('es-ES', { timeZone: 'UTC' });
     }
     
     const kmSince = Math.max(0, currentOdo - lastMaintOdo);
@@ -1585,7 +1610,7 @@ function initFormListeners() {
         document.getElementById('ocr-file-input').value = '';
         
         // Set date to today
-        document.getElementById('fuel-date').value = new Date().toISOString().split('T')[0];
+        document.getElementById('fuel-date').value = todayIsoDate();
         populateFuelRideSelect('', '');
         
         fuelModal.classList.add('open');
@@ -1682,7 +1707,7 @@ function initFormListeners() {
         document.getElementById('ocr-maint-results-alert').style.display = 'none';
         document.getElementById('ocr-maint-file-input').value = '';
         
-        document.getElementById('maint-date').value = new Date().toISOString().split('T')[0];
+        document.getElementById('maint-date').value = todayIsoDate();
         populateMaintTypeSelect('Cambio de Aceite y Filtro');
         maintModal.classList.add('open');
       });
@@ -1808,10 +1833,11 @@ function initFormListeners() {
 
   // Download CSV template
   document.getElementById('btn-download-csv-template').addEventListener('click', () => {
-    const csvContent = "Fecha;Kilometraje;Litros;Costo;Tipo;Notas\n" +
+    const csvContent = (dateCsvApi() && dateCsvApi().BUILTIN_CSV_TEMPLATE) ||
+                       ("Fecha;Kilometraje;Litros;Costo;Tipo;Notas\n" +
                        "2026-05-15;45150;15.2;16500;Turismo;Carga inicial\n" +
                        "2026-05-28;45360;14.8;16100;Ciudad;Ruta urbana\n" +
-                       "2026-06-10;45610;16.5;18000;Autopista;Viaje a Vina";
+                       "2026-06-10;45610;16.5;18000;Autopista;Viaje a Vina");
     const dataUri = 'data:text/csv;charset=utf-8,\uFEFF' + encodeURIComponent(csvContent); // BOM for Excel compatibility
     
     const linkElement = document.createElement('a');
@@ -2368,164 +2394,57 @@ function parseMaintOcrResults(text) {
 
 // Parse date strings from spreadsheet files (handles verbal month names)
 function parseExcelDate(rawDate) {
+  const api = dateCsvApi();
+  if (api) return api.parseExcelDate(rawDate);
   if (!rawDate) return '';
-  const dateStr = rawDate.trim();
-  
-  // 1. Try standard YYYY-MM-DD
-  let match = dateStr.match(/^(\d{4})[\-\/](\d{1,2})[\-\/](\d{1,2})/);
-  if (match) {
-    return `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`;
-  }
-  
-  // 2. Try standard DD/MM/YYYY or DD-MM-YYYY
-  match = dateStr.match(/^(\d{1,2})[\-\/](\d{1,2})[\-\/](\d{2,4})/);
-  if (match) {
-    let day = match[1];
-    let month = match[2];
-    let year = match[3];
-    if (year.length === 2) year = '20' + year;
-    return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
-  }
-  
-  // 3. Try verbal dates like 14-Nov-2023, 3-Jan-2024, 22-Sep-2025
-  const months = {
-    'jan': '01', 'ene': '01',
-    'feb': '02',
-    'mar': '03',
-    'apr': '04', 'abr': '04',
-    'may': '05',
-    'jun': '06',
-    'jul': '07',
-    'aug': '08', 'ago': '08',
-    'sep': '09',
-    'oct': '10',
-    'nov': '11',
-    'dec': '12', 'dic': '12'
-  };
-  
-  match = dateStr.match(/^(\d{1,2})[\s\-\/]([a-zA-Z]{3,4})[\s\-\/](\d{2,4})/i);
-  if (match) {
-    let day = match[1].padStart(2, '0');
-    let monthName = match[2].toLowerCase().substring(0, 3);
-    let year = match[3];
-    if (year.length === 2) year = '20' + year;
-    
-    let month = months[monthName];
-    if (month) {
-      return `${year}-${month}-${day}`;
-    }
-  }
-  
-  // 4. Try JS Date constructor fallback
-  try {
-    const d = new Date(dateStr);
-    if (!isNaN(d.getTime())) {
-      return d.toISOString().split('T')[0];
-    }
-  } catch(e) {}
-  
-  return '';
+  return String(rawDate).trim();
+}
+
+function appendParsedFuelCsvRows(rows) {
+  rows.forEach((row) => {
+    state.fuelLogs.push({
+      id: createLogId(),
+      date: row.date,
+      odometer: row.odometer,
+      liters: row.liters,
+      cost: row.cost,
+      type: row.type,
+      station: '',
+      notes: row.notes,
+      photoId: '',
+      image: ''
+    });
+  });
 }
 
 // Parse and import CSV spreadsheet files from Excel
 function parseAndImportCSV(text) {
   try {
-    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
-    if (lines.length < 2) {
+    const api = dateCsvApi();
+    if (!api) {
+      alert("Error al procesar el archivo CSV: parser no disponible.");
+      return;
+    }
+
+    const parsed = api.parseFuelCsv(text);
+    if (!parsed.ok && parsed.reason === 'empty') {
       alert("El archivo está vacío o no contiene registros.");
       return;
     }
-    
-    // Detect separator: comma, semicolon or tab
-    const header = lines[0];
-    let sep = ';';
-    if (header.includes('\t')) {
-      sep = '\t';
-    } else if (header.includes(',')) {
-      if (header.includes(';')) {
-        sep = ';';
-      } else {
-        sep = ',';
-      }
-    }
-    
-    const headers = header.split(sep).map(h => h.trim().toLowerCase().replace(/\"/g, ''));
-    console.log("Headers detected:", headers);
-    
-    // Map header indices
-    let dateIdx = headers.findIndex(h => h.includes('fech') || h.includes('date'));
-    let odoIdx = headers.findIndex(h => h.includes('kilomet') || h.includes('odo') || h.includes('read') || h.includes('km'));
-    let litersIdx = headers.findIndex(h => h.includes('litr') || h.includes('cant') || h.includes('vol') || h.includes('add'));
-    let costIdx = headers.findIndex(h => h.includes('cost') || h.includes('tot') || h.includes('prec') || h.includes('val'));
-    let typeIdx = headers.findIndex(h => h.includes('tipo') || h.includes('modo') || h.includes('style'));
-    let notesIdx = headers.findIndex(h => h.includes('not') || h.includes('coment') || h.includes('detall'));
-    
-    if (dateIdx === -1 || odoIdx === -1 || litersIdx === -1 || costIdx === -1) {
+    if (!parsed.ok && parsed.reason === 'headers') {
       alert("No pudimos encontrar todas las columnas requeridas (Fecha, Kilometraje, Litros, Costo). Verifica las cabeceras de la planilla.");
       return;
     }
-    
-    let importedCount = 0;
-    let duplicateCount = 0;
-    let errorCount = 0;
-    
-    const existingOdos = new Set(state.fuelLogs.map(l => parseInt(l.odometer)));
-    
-    for (let i = 1; i < lines.length; i++) {
-      const row = lines[i].split(sep).map(c => c.trim().replace(/\"/g, ''));
-      if (row.length < Math.max(dateIdx, odoIdx, litersIdx, costIdx) + 1) {
-        errorCount++;
-        continue;
-      }
-      
-      const rawDate = row[dateIdx];
-      const rawOdo = row[odoIdx];
-      const rawLiters = row[litersIdx];
-      const rawCost = row[costIdx];
-      
-      let parsedDate = parseExcelDate(rawDate);
-      
-      const odometer = parseInt(rawOdo) || 0;
-      const liters = parseFloat(rawLiters.replace(/[^\d\.,]/g, '').replace(',', '.'));
-      const cost = parseInt(rawCost.replace(/[^\d]/g, ''));
-      
-      if (!parsedDate || isNaN(odometer) || isNaN(liters) || isNaN(cost)) {
-        errorCount++;
-        continue;
-      }
-      
-      // If odometer is 0, ignore duplicate checks (multiple 0 odometers are allowed)
-      if (odometer > 0 && existingOdos.has(odometer)) {
-        duplicateCount++;
-        continue;
-      }
-      
-      const type = typeIdx !== -1 && row[typeIdx] ? row[typeIdx] : 'Turismo';
-      const notes = notesIdx !== -1 && row[notesIdx] ? row[notesIdx] : '';
-      
-      state.fuelLogs.push({
-        id: createLogId(),
-        date: parsedDate,
-        odometer: odometer,
-        liters: liters,
-        cost: cost,
-        type: type,
-        station: '',
-        notes: notes,
-        photoId: '',
-        image: ''
-      });
-      
-      if (odometer > 0) {
-        existingOdos.add(odometer);
-      }
-      importedCount++;
-    }
-    
+
+    const deduped = api.dedupeFuelCsvRows(state.fuelLogs, parsed.rows);
+    const importedCount = deduped.accepted.length;
+    const duplicateCount = deduped.duplicateCount;
+    const errorCount = parsed.errorCount;
+
     if (importedCount > 0) {
+      appendParsedFuelCsvRows(deduped.accepted);
       const currentInitialOdo = parseInt(state.settings.initialOdo) || 0;
       if (currentInitialOdo === 0 && state.fuelLogs.length > 0) {
-        // Filter out 0 values for initial odometer calculation
         const nonZeroOdos = state.fuelLogs.map(l => l.odometer).filter(o => o > 0);
         if (nonZeroOdos.length > 0) {
           state.settings.initialOdo = Math.min(...nonZeroOdos);
@@ -2534,7 +2453,7 @@ function parseAndImportCSV(text) {
       saveData();
       updateUI();
     }
-    
+
     let summaryMsg = `¡Importación finalizada!\n` +
                      `- Se agregaron con éxito: ${importedCount} registros.\n`;
     if (duplicateCount > 0) {
@@ -2544,7 +2463,6 @@ function parseAndImportCSV(text) {
       summaryMsg += `- Filas con errores/vacías omitidas: ${errorCount}.\n`;
     }
     alert(summaryMsg);
-    
   } catch (err) {
     alert("Error al procesar el archivo CSV: " + err.message);
   }
@@ -3003,88 +2921,21 @@ function formatDateString(str) {
 
 // Helper parser to merge CSV and return counts
 function parseAndMergeCSVData(text) {
-  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
-  if (lines.length < 2) return { imported: 0, duplicates: 0, errors: lines.length };
-  
-  const header = lines[0];
-  let sep = ';';
-  if (header.includes('\t')) {
-    sep = '\t';
-  } else if (header.includes(',')) {
-    if (header.includes(';')) sep = ';';
-    else sep = ',';
+  const api = dateCsvApi();
+  if (!api) return { imported: 0, duplicates: 0, errors: 1 };
+
+  const parsed = api.parseFuelCsv(text);
+  if (!parsed.ok) {
+    return { imported: 0, duplicates: 0, errors: parsed.reason === 'empty' ? 1 : (parsed.errorCount || 1) };
   }
-  
-  const headers = header.split(sep).map(h => h.trim().toLowerCase().replace(/\"/g, ''));
-  
-  let dateIdx = headers.findIndex(h => h.includes('fech') || h.includes('date'));
-  let odoIdx = headers.findIndex(h => h.includes('kilomet') || h.includes('odo') || h.includes('read') || h.includes('km'));
-  let litersIdx = headers.findIndex(h => h.includes('litr') || h.includes('cant') || h.includes('vol') || h.includes('add'));
-  let costIdx = headers.findIndex(h => h.includes('cost') || h.includes('tot') || h.includes('prec') || h.includes('val'));
-  let typeIdx = headers.findIndex(h => h.includes('tipo') || h.includes('modo') || h.includes('style'));
-  let notesIdx = headers.findIndex(h => h.includes('not') || h.includes('coment') || h.includes('detall'));
-  
-  if (dateIdx === -1 || odoIdx === -1 || litersIdx === -1 || costIdx === -1) {
-    return { imported: 0, duplicates: 0, errors: lines.length - 1 };
-  }
-  
-  let imported = 0;
-  let duplicates = 0;
-  let errors = 0;
-  
-  const existingOdos = new Set(state.fuelLogs.map(l => parseInt(l.odometer)));
-  
-  for (let i = 1; i < lines.length; i++) {
-    const row = lines[i].split(sep).map(c => c.trim().replace(/\"/g, ''));
-    if (row.length < Math.max(dateIdx, odoIdx, litersIdx, costIdx) + 1) {
-      errors++;
-      continue;
-    }
-    
-    const rawDate = row[dateIdx];
-    const rawOdo = row[odoIdx];
-    const rawLiters = row[litersIdx];
-    const rawCost = row[costIdx];
-    
-    let parsedDate = parseExcelDate(rawDate);
-    
-    const odometer = parseInt(rawOdo) || 0;
-    const liters = parseFloat(rawLiters.replace(/[^\d\.,]/g, '').replace(',', '.'));
-    const cost = parseInt(rawCost.replace(/[^\d]/g, ''));
-    
-    if (!parsedDate || isNaN(odometer) || isNaN(liters) || isNaN(cost)) {
-      errors++;
-      continue;
-    }
-    
-    if (odometer > 0 && existingOdos.has(odometer)) {
-      duplicates++;
-      continue;
-    }
-    
-    const type = typeIdx !== -1 && row[typeIdx] ? row[typeIdx] : 'Turismo';
-    const notes = notesIdx !== -1 && row[notesIdx] ? row[notesIdx] : '';
-    
-    state.fuelLogs.push({
-      id: createLogId(),
-      date: parsedDate,
-      odometer: odometer,
-      liters: liters,
-      cost: cost,
-      type: type,
-      station: '',
-      notes: notes,
-      photoId: '',
-      image: ''
-    });
-    
-    if (odometer > 0) {
-      existingOdos.add(odometer);
-    }
-    imported++;
-  }
-  
-  return { imported, duplicates, errors };
+
+  const deduped = api.dedupeFuelCsvRows(state.fuelLogs, parsed.rows);
+  if (deduped.accepted.length) appendParsedFuelCsvRows(deduped.accepted);
+  return {
+    imported: deduped.accepted.length,
+    duplicates: deduped.duplicateCount,
+    errors: parsed.errorCount
+  };
 }
 
 // Extraction helpers for OCR
@@ -3235,7 +3086,7 @@ function initShelterGuide() {
   
   if (checkBtn) {
     checkBtn.addEventListener('click', () => {
-      state.shelterChecks[selectedShelterComponent] = new Date().toISOString().split('T')[0];
+      state.shelterChecks[selectedShelterComponent] = todayIsoDate();
       saveData();
       showShelterComponentDetails(selectedShelterComponent);
       alert(`Se ha registrado la inspección de "${SHELTER_DETAILS[selectedShelterComponent].title}" con éxito.`);
@@ -3455,38 +3306,12 @@ function updateEfficiencyStyleChart() {
   
   // Calculate average L/100km by style
   const styles = ['Turismo', 'Ciudad', 'Autopista', 'Deportivo'];
-  const dataMap = { 'Turismo': [], 'Ciudad': [], 'Autopista': [], 'Deportivo': [] };
-  
-  // Sort logs by odometer to calculate individual consumptions
-  const sortedLogs = [...state.fuelLogs].sort((a, b) => a.odometer - b.odometer);
+  calculateStats();
   const initialOdo = parseInt(state.settings.initialOdo) || 0;
-  
-  for (let i = 0; i < sortedLogs.length; i++) {
-    const curr = sortedLogs[i];
-    let prevOdo = initialOdo;
-    if (i > 0) {
-      prevOdo = sortedLogs[i - 1].odometer;
-    }
-    
-    const distance = curr.odometer - prevOdo;
-    if (distance > 0 && curr.liters > 0) {
-      const consumption = (curr.liters / distance) * 100; // L/100km
-      const style = curr.type || 'Turismo';
-      if (dataMap[style]) {
-        dataMap[style].push(consumption);
-      }
-    }
-  }
-  
-  // Average values
-  const averages = styles.map(style => {
-    const arr = dataMap[style];
-    if (arr && arr.length > 0) {
-      const sum = arr.reduce((a, b) => a + b, 0);
-      return parseFloat((sum / arr.length).toFixed(1));
-    }
-    return 0; // fallback if no data
-  });
+  const api = dateCsvApi();
+  const averages = api
+    ? api.efficiencyByStyleAverages(state.fuelLogs, initialOdo, styles)
+    : styles.map(() => 0);
   
   // Check if chart exists and destroy to avoid overlay bugs
   if (efficiencyStyleChart) {
@@ -3839,7 +3664,7 @@ function downloadBlob(blob, filename) {
 }
 
 function backupFilename() {
-  return `goldwing_gas_backup_${new Date().toISOString().split('T')[0]}.json`;
+  return `goldwing_gas_backup_${todayIsoDate()}.json`;
 }
 
 async function downloadBackupFile() {

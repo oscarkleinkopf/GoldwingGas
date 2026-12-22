@@ -81,7 +81,10 @@ function buildReportHtml() {
 function exportHtmlReport() {
   const html = buildReportHtml();
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-  const name = `goldwing_gas_resumen_${new Date().toISOString().split('T')[0]}.html`;
+  const localDate = typeof formatLocalIsoDate === 'function'
+    ? formatLocalIsoDate()
+    : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`;
+  const name = `goldwing_gas_resumen_${localDate}.html`;
   if (typeof downloadBlob === 'function') {
     downloadBlob(blob, name);
   } else {

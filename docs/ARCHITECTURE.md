@@ -68,7 +68,7 @@ Orden aproximado del archivo (útil para ubicar cambios):
 | `renderFuelLogsTable` / `renderMaintLogsTable` / charts | Listados y gráficos |
 | `initFormListeners` + CRUD modales | Altas/edición/borrado |
 | OCR bencina + OCR mantención | `Tesseract.recognize` + parsers regex |
-| CSV / fechas Excel | `parseExcelDate`, `parseAndImportCSV`, merge |
+| CSV / fechas Excel | `js/date-csv-utils.js` (`parseExcelDate`, números, CSV) + `parseAndImportCSV` |
 | Batch importer | Cola CSV + imágenes con clasificación |
 | Shelter / aditivos / altitud / bujías | Herramientas de especialista |
 

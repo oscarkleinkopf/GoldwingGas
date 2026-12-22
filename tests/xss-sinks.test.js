@@ -92,4 +92,10 @@ describe('CDN pin + CSP', () => {
     const appAt = indexHtml.indexOf('app.js');
     assert.ok(honestAt >= 0 && appAt > honestAt);
   });
+
+  it('loads date-csv-utils.js before app.js', () => {
+    const utilsAt = indexHtml.indexOf('js/date-csv-utils.js');
+    const appAt = indexHtml.indexOf('app.js');
+    assert.ok(utilsAt >= 0 && appAt > utilsAt);
+  });
 });

@@ -78,7 +78,8 @@ if (state.settings.nuevoCampo === undefined) {
 
 - Lógica central: `parseAndImportCSV` / `parseAndMergeCSVData`.
 - Fechas: `parseExcelDate`.
-- Tras cambios, prueba: `;`, `,`, TSV, fechas verbales, odómetro 0, duplicados.
+- Tras cambios, prueba: `;`, `,`, TSV, fechas verbales, odómetro 0, duplicados, miles chilenos (`45.150`) y campos entre comillas.
+- Tests: `node --test tests/*.test.js`.
 - Actualiza la plantilla del botón `btn-download-csv-template` si cambian columnas.
 
 ## GPX Beeline (complemento de bencina)
@@ -98,7 +99,11 @@ if (state.settings.nuevoCampo === undefined) {
 | Import “columnas no encontradas” | Headers detectados (`console.log` en CSV) |
 | Odómetro raro | `initialOdo`, logs con `odometer: 0`, `calculateStats` |
 
-## Sin tests automatizados (aún)
+## Tests automatizados
+
+```bash
+node --test tests/*.test.js
+```
 
 Validación manual mínima antes de merge:
 
@@ -110,7 +115,7 @@ Validación manual mínima antes de merge:
 6. (Si tocaste OCR) una foto de prueba; comprobar que `localStorage` no contiene data URLs enormes.
 7. Banner de respaldo: sin `lastBackupAt` aparece; tras descargar JSON, desaparece.
 
-Cuando se añadan tests, documentar el comando aquí (ver ROADMAP). Checklist manual: [QA.md](QA.md).
+Checklist manual: [QA.md](QA.md).
 
 ## PWA / service worker
 
