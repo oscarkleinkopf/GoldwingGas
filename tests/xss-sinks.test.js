@@ -86,4 +86,28 @@ describe('CDN pin + CSP', () => {
     const appAt = indexHtml.indexOf('app.js');
     assert.ok(sanitizeAt >= 0 && appAt > sanitizeAt);
   });
+
+  it('loads honest-data.js before app.js', () => {
+    const honestAt = indexHtml.indexOf('js/honest-data.js');
+    const appAt = indexHtml.indexOf('app.js');
+    assert.ok(honestAt >= 0 && appAt > honestAt);
+  });
+
+  it('loads date-csv-utils.js before app.js', () => {
+    const utilsAt = indexHtml.indexOf('js/date-csv-utils.js');
+    const appAt = indexHtml.indexOf('app.js');
+    assert.ok(utilsAt >= 0 && appAt > utilsAt);
+  });
+
+  it('loads year-summary.js before app.js', () => {
+    const summaryAt = indexHtml.indexOf('js/year-summary.js');
+    const appAt = indexHtml.indexOf('app.js');
+    assert.ok(summaryAt >= 0 && appAt > summaryAt);
+  });
+
+  it('loads year-summary-card.js before app.js', () => {
+    const cardAt = indexHtml.indexOf('js/year-summary-card.js');
+    const appAt = indexHtml.indexOf('app.js');
+    assert.ok(cardAt >= 0 && appAt > cardAt);
+  });
 });

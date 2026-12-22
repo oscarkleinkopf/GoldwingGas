@@ -132,6 +132,21 @@
             <i class="fa-solid fa-arrows-rotate"></i> Recargar
           </button>
         </div>
+        <div id="storage-corrupt-banner" class="storage-corrupt-banner" hidden>
+          <div class="storage-corrupt-banner-copy">
+            <strong id="storage-corrupt-banner-title"><i class="fa-solid fa-triangle-exclamation"></i> <span data-i18n="storage.corruptTitle">Datos locales dañados</span></strong>
+            <p id="storage-corrupt-banner-text" data-i18n="storage.corruptText">Los datos locales estaban dañados. Se guardó una copia de respaldo y no se reemplazó el historial. Descarga el respaldo crudo o restaura un JSON.</p>
+          </div>
+          <div class="storage-corrupt-banner-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-storage-corrupt-download">
+              <i class="fa-solid fa-download"></i> <span data-i18n="storage.downloadRaw">Descargar respaldo crudo</span>
+            </button>
+            <button type="button" class="btn btn-neutral btn-sm" id="btn-storage-corrupt-restore">
+              <i class="fa-solid fa-file-import"></i> <span data-i18n="storage.restoreJson">Restaurar JSON</span>
+            </button>
+            <button type="button" class="btn btn-neutral btn-sm" id="btn-storage-corrupt-continue" data-i18n="storage.continueEmpty">Continuar vacío</button>
+          </div>
+        </div>
         <div id="backup-banner" class="backup-banner" hidden>
           <div class="backup-banner-copy">
             <strong id="backup-banner-title"><i class="fa-solid fa-shield-halved"></i> <span data-i18n="backup.pendingTitle">Respaldo pendiente</span></strong>
@@ -145,6 +160,41 @@
           </div>
         </div>
         <div class="dashboard-grid">
+
+          <div class="card year-summary-card" id="year-summary-card">
+            <div class="year-summary-header">
+              <h2 id="year-summary-title">Resumen 2026</h2>
+              <div class="year-summary-controls">
+                <label class="year-summary-year-label" for="year-summary-year" data-i18n="yearSummary.yearLabel">Año</label>
+                <select id="year-summary-year" class="form-control year-summary-year"></select>
+                <div id="year-summary-export-slot" class="year-summary-export-slot"></div>
+              </div>
+            </div>
+            <p class="year-summary-empty text-muted" id="year-summary-empty" hidden></p>
+            <div class="year-summary-body" id="year-summary-body">
+              <div class="year-summary-metrics">
+                <div class="year-summary-metric">
+                  <span class="year-summary-metric-value" id="year-summary-liters">—</span>
+                  <span class="year-summary-metric-label" data-i18n="yearSummary.liters">Litros</span>
+                </div>
+                <div class="year-summary-metric">
+                  <span class="year-summary-metric-value" id="year-summary-cost">—</span>
+                  <span class="year-summary-metric-label" data-i18n="yearSummary.cost">Gasto total</span>
+                </div>
+                <div class="year-summary-metric">
+                  <span class="year-summary-metric-value" id="year-summary-km">—</span>
+                  <span class="year-summary-metric-label" data-i18n="yearSummary.km">Kilómetros recorridos</span>
+                  <span class="year-summary-km-hint text-muted" id="year-summary-km-hint" hidden></span>
+                </div>
+              </div>
+              <div class="year-summary-secondary" id="year-summary-secondary">
+                <span id="year-summary-fillups"></span>
+                <span id="year-summary-avg-price" hidden></span>
+                <span id="year-summary-gpx" hidden></span>
+                <span id="year-summary-maint" hidden></span>
+              </div>
+            </div>
+          </div>
           
           <!-- Speedometer & Fuel Gauges (Vintage 70s look) -->
           <div class="card gauges-card">
@@ -1154,9 +1204,13 @@
   
   <!-- JS -->
   <script src="js/sanitize.js"></script>
+  <script src="js/date-csv-utils.js"></script>
   <script src="js/i18n.js"></script>
   <script src="js/ocr-enhance.js"></script>
   <script src="js/report.js"></script>
+  <script src="js/honest-data.js"></script>
+  <script src="js/year-summary.js"></script>
+  <script src="js/year-summary-card.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

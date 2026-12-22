@@ -2,6 +2,8 @@
 
 Clave de persistencia del historial: **`goldwing_gas_state`** (JSON en `localStorage`).
 
+Si esa clave existe pero el JSON no se puede parsear o el objeto no tiene forma de estado (`fuelLogs`/`maintLogs` arrays, `settings` objeto), la app **no** la sobrescribe al cargar. Copia el texto crudo a **`goldwing_gas_state_corrupted_backup`** (si la cuota lo permite; si falla, no lanza) y trabaja en memoria con un estado vacío. El tablero muestra un aviso para descargar el respaldo crudo o restaurar un JSON.
+
 Fotos de boletas/notas: IndexedDB **`goldwing_gas_photos`**, store `photos` (clave = `log.id`, valor = data URL).
 
 ## Objeto `state`
@@ -32,7 +34,7 @@ Fotos de boletas/notas: IndexedDB **`goldwing_gas_photos`**, store `photos` (cla
 | Campo | Tipo | Notas |
 |-------|------|--------|
 | `id` | string | UUID estable (se genera al crear o al migrar) |
-| `date` | string | `YYYY-MM-DD` |
+| `date` | string | `YYYY-MM-DD` (día civil local; no se convierte con UTC) |
 | `odometer` | number | km; `0` permitido (no entra en dedupe ni en eficiencia) |
 | `liters` | number | litros cargados |
 | `cost` | number | entero en moneda local |
@@ -43,6 +45,7 @@ Fotos de boletas/notas: IndexedDB **`goldwing_gas_photos`**, store `photos` (cla
 | `image` | string | **legado**: data URL. Tras migrar queda `''`; no se persiste en `localStorage` si IndexedDB funciona |
 | `efficiency` | number \| null | **calculado** en runtime por `calculateStats`; se omite al guardar |
 | `gpsKm` / `gpsEfficiency` | number \| null | **calculados** si hay un `Ride` ligado; no se persisten |
+| `isSeed` | boolean | `true` solo en registros de ejemplo (`seed-fuel-*`). Ausente o distinto de `true` = dato real del usuario |
 
 ### `Ride` (GPX Beeline)
 
@@ -73,6 +76,7 @@ Al importar: si hay una carga el mismo día o al día siguiente, se asigna `fuel
 | `notes` | string | |
 | `photoId` | string | igual que en FuelLog |
 | `image` | string | legado; ver FuelLog |
+| `isSeed` | boolean | `true` solo en registros de ejemplo (`seed-maint-*`). Ausente o distinto de `true` = dato real del usuario |
 
 Tipos de mantenimiento conocidos (luces del tablero):
 
@@ -85,7 +89,9 @@ Tipos de mantenimiento conocidos (luces del tablero):
 
 ## Seed
 
-Si no hay `localStorage`, `seedState()` carga `SEED_FUEL_LOGS` y `SEED_MAINT_LOGS` (odómetro ~45 000 km, año 1978). El reset desde Ajustes **vacía** logs, limpia IndexedDB de fotos y pone `initialOdo` en 0 (no vuelve a seedear).
+Si no hay `localStorage`, `seedState()` carga `SEED_FUEL_LOGS` y `SEED_MAINT_LOGS` (odómetro ~45 000 km, año 1978). Cada entrada seed lleva `isSeed: true` para que resúmenes posteriores puedan excluir datos de ejemplo. El reset desde Ajustes **vacía** logs, limpia IndexedDB de fotos y pone `initialOdo` en 0 (no vuelve a seedear).
+
+Si `goldwing_gas_state` está corrupto, **no** se aplica seed ni se pisa la clave: ver el respaldo `goldwing_gas_state_corrupted_backup` arriba.
 
 ## Migraciones / compatibilidad
 
@@ -96,7 +102,9 @@ En `loadData()`:
 - Si falta `rides`, se inicializa `[]`.
 - Si falta `settings.customMaintTypes`, queda `[]`.
 - Cada log sin `id` recibe un UUID.
+- Si un log tiene `id` `seed-fuel-*` o `seed-maint-*` y aún no declara `isSeed`, se marca `isSeed: true`. Los logs del usuario no se marcan.
 - Si `log.image` es un data URL, se mueve a IndexedDB (`photoId = id`) y se borra del JSON de `localStorage`.
+- Si el JSON es ilegible o estructuralmente inválido, se respalda el texto crudo y se carga un estado vacío en memoria, sin escribir `seedState()` encima.
 
 Al añadir campos nuevos:
 
@@ -113,7 +121,7 @@ Export descarga el `state` **más** las fotos:
 ```json
 {
   "exportedAt": "2026-08-15T16:00:00.000Z",
-  "fuelLogs": [ /* sin data URLs; con id y photoId */ ],
+  "fuelLogs": [ /* sin data URLs; con id, photoId y, si aplica, isSeed */ ],
   "maintLogs": [ /* ... */ ],
   "rides": [ /* resumen GPX: date, distanceKm, fuelLogId */ ],
   "shelterChecks": { "airFilter": "", "fuses": "", "radiator": "" },
@@ -140,6 +148,10 @@ Fecha;Kilometraje;Litros;Costo;Tipo;Notas
 ### Separadores
 
 Detección automática: tab → `;` → `,` (si hay ambos `,` y `;`, gana `;`).
+
+Los campos pueden ir entre comillas (`"Copec, Ruta 5"`); una comilla dentro del campo se escapa como `""`.
+
+Números: se acepta el formato chileno de miles (`45.150` → `45150`, `$16.500` → `16500`) y decimales con coma o punto (`15,2` / `15.2` → `15.2`).
 
 ### Cabeceras (match flexible, minúsculas)
 
@@ -171,3 +183,5 @@ Si `odometer > 0` y ya existe ese odómetro en `fuelLogs`, la fila se omite. Var
 - Eficiencia de una carga: `(odoActual − odoAnteriorNoCero) / litros` en km/L.
 - Consumo medio L/100km: `100 / avgKmPerLiter`.
 - Luces de servicio: km desde el último `MaintLog` de ese `type` vs `MAINTENANCE_SCHEDULES[type].interval`.
+- Resumen anual (`js/year-summary.js`): ignora entradas con `isSeed === true`. El año sale de `YYYY-MM-DD` por regex, no de `Date`. Los km de odómetro excluyen lecturas `0` y no se mezclan con km GPX (`state.rides`). Si no hay base suficiente, los km quedan `null` (la UI muestra `—`).
+- Tarjeta PNG (`js/year-summary-card.js`): se genera solo si el resumen del año tiene `hasData === true`. El archivo es `goldwinggas-resumen-{año}.png`. El nombre de moto aparece únicamente si `settings.bikeName` está definido.

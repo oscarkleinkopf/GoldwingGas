@@ -78,7 +78,8 @@ if (state.settings.nuevoCampo === undefined) {
 
 - Lógica central: `parseAndImportCSV` / `parseAndMergeCSVData`.
 - Fechas: `parseExcelDate`.
-- Tras cambios, prueba: `;`, `,`, TSV, fechas verbales, odómetro 0, duplicados.
+- Tras cambios, prueba: `;`, `,`, TSV, fechas verbales, odómetro 0, duplicados, miles chilenos (`45.150`) y campos entre comillas.
+- Tests: `node --test tests/*.test.js`.
 - Actualiza la plantilla del botón `btn-download-csv-template` si cambian columnas.
 
 ## GPX Beeline (complemento de bencina)
@@ -98,7 +99,11 @@ if (state.settings.nuevoCampo === undefined) {
 | Import “columnas no encontradas” | Headers detectados (`console.log` en CSV) |
 | Odómetro raro | `initialOdo`, logs con `odometer: 0`, `calculateStats` |
 
-## Sin tests automatizados (aún)
+## Tests automatizados
+
+```bash
+node --test tests/*.test.js
+```
 
 Validación manual mínima antes de merge:
 
@@ -110,11 +115,11 @@ Validación manual mínima antes de merge:
 6. (Si tocaste OCR) una foto de prueba; comprobar que `localStorage` no contiene data URLs enormes.
 7. Banner de respaldo: sin `lastBackupAt` aparece; tras descargar JSON, desaparece.
 
-Cuando se añadan tests, documentar el comando aquí (ver ROADMAP). Checklist manual: [QA.md](QA.md).
+Checklist manual: [QA.md](QA.md).
 
 ## PWA / service worker
 
-Tras cambiar `index.html`, `app.js`, `style.css` o assets del shell, sube `CACHE_VERSION` en `sw.js` (p. ej. `goldwinggas-v4`) para forzar recacheo en clientes ya instalados.
+Tras cambiar `index.html`, `app.js`, `style.css` o assets del shell, sube `CACHE_VERSION` en `sw.js` (p. ej. `goldwinggas-v12`) para forzar recacheo en clientes ya instalados. El handler `activate` borra caches viejos del shell y conserva `CACHE_VERSION` y `SHARE_INBOX` (`goldwinggas-share-inbox`), para no perder GPX compartidos pendientes.
 
 Probar instalación: Chrome → DevTools → Application → Manifest / Service Workers. En Android real, abre la URL de Pages por HTTPS. En iOS, Safari → Compartir → Añadir a pantalla de inicio. El tablero muestra un banner de instalación (posponible por sesión) cuando la app no está instalada.
 

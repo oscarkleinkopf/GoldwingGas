@@ -264,6 +264,100 @@ body {
   letter-spacing: 0.5px;
 }
 
+/* Annual summary card */
+.year-summary-card {
+  grid-column: 1 / -1;
+}
+
+.year-summary-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.year-summary-header h2 {
+  margin-bottom: 0;
+}
+
+.year-summary-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.year-summary-year-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.year-summary-year {
+  width: auto;
+  min-width: 92px;
+  padding: 6px 10px;
+}
+
+.year-summary-export-slot:empty {
+  display: none;
+}
+
+.year-summary-export-btn {
+  white-space: nowrap;
+}
+
+.year-summary-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.year-summary-metric {
+  background-color: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.year-summary-metric-value {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+.year-summary-metric-label {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.year-summary-km-hint {
+  font-size: 0.7rem;
+  line-height: 1.35;
+}
+
+.year-summary-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 12px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.year-summary-empty {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+}
+
 /* Dashboard Tab Dials */
 .dashboard-grid {
   display: grid;
@@ -272,6 +366,9 @@ body {
 }
 
 @media (max-width: 768px) {
+  .year-summary-metrics {
+    grid-template-columns: 1fr;
+  }
   .dashboard-grid {
     grid-template-columns: 1fr;
   }
@@ -931,6 +1028,64 @@ body {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.storage-corrupt-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 15px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(224, 36, 94, 0.45);
+  background: rgba(224, 36, 94, 0.08);
+}
+
+.storage-corrupt-banner[hidden] {
+  display: none !important;
+}
+
+.storage-corrupt-banner-copy p {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.storage-corrupt-banner-copy strong {
+  color: var(--accent-red);
+}
+
+.storage-corrupt-banner-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.batch-review-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.batch-review-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.batch-review-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.form-control.is-missing {
+  border-color: var(--accent-red);
+  box-shadow: 0 0 0 1px var(--accent-red-glow);
 }
 
 .install-banner,
