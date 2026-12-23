@@ -122,6 +122,103 @@ describe('batch OCR zero-fabricated defaults', () => {
   });
 });
 
+describe('maintenance batch OCR honesty', () => {
+  it('leaves unread maintenance fields empty instead of inventing date, odometer, or cost 0', () => {
+    const log = honest.buildHonestBatchMaintLog({
+      date: '',
+      odometer: 0,
+      cost: 0,
+      type: ''
+    }, { id: 'ocr-maint-1' });
+
+    assert.equal(log.date, '');
+    assert.equal(log.odometer, null);
+    assert.equal(log.cost, null);
+    assert.equal(log.type, '');
+    assert.deepEqual(honest.batchMaintMissingFields(log), ['date', 'odometer', 'type', 'cost']);
+    assert.equal(honest.isBatchMaintLogReady(log), false);
+  });
+
+  it('keeps maintenance values that OCR actually read and allows a confirmed cost of 0', () => {
+    const log = honest.buildHonestBatchMaintLog({
+      date: '2026-05-10',
+      odometer: 45000,
+      cost: 35000,
+      type: 'Cambio de Aceite y Filtro'
+    });
+    assert.equal(honest.isBatchMaintLogReady(log), true);
+
+    const draft = honest.buildHonestBatchMaintLog({});
+    const confirmedZero = honest.applyBatchMaintReviewEdits(draft, {
+      date: '2026-06-01',
+      odometer: '0',
+      cost: '0',
+      type: 'Otro'
+    });
+    assert.equal(confirmedZero.odometer, 0);
+    assert.equal(confirmedZero.cost, 0);
+    assert.equal(honest.isBatchMaintLogReady(confirmedZero), true);
+  });
+
+  it('preview text marks missing maintenance fields and never prints invented 0 km / $0', () => {
+    const preview = honest.formatBatchMaintPreview({
+      date: '',
+      odometer: 0,
+      cost: 0,
+      type: ''
+    });
+    assert.equal(preview.incomplete, true);
+    assert.match(preview.text, /Sin fecha/);
+    assert.match(preview.text, /Sin km/);
+    assert.match(preview.text, /Sin costo/);
+    assert.match(preview.text, /Sin servicio/);
+    assert.equal(preview.text.includes('$0'), false);
+  });
+
+  it('batch maintenance OCR drafts stay in review and are blocked from silent save', () => {
+    assert.match(appJs, /buildHonestBatchMaintLog/);
+    assert.match(appJs, /pendingBatchMaintReviews/);
+    assert.match(appJs, /commitPendingBatchMaintReviews/);
+    assert.match(appJs, /renderBatchMaintReviewCard/);
+    const batch = appJs.slice(appJs.indexOf('async function processBatchFiles'), appJs.indexOf('function renderBatchFuelReviewCard'));
+    assert.match(batch, /isBatchMaintLogReady/);
+    assert.equal(batch.includes('state.maintLogs.push(maintLog)'), true);
+    const saveReadyAt = batch.indexOf('isBatchMaintLogReady');
+    const pushAt = batch.indexOf('state.maintLogs.push(maintLog)');
+    const reviewAt = batch.indexOf('pendingBatchMaintReviews.push');
+    assert.ok(saveReadyAt >= 0 && pushAt > saveReadyAt && reviewAt > pushAt);
+    const maintBlock = batch.slice(batch.indexOf('if (isMaint)'), batch.indexOf('Parse as Fuel receipt'));
+    assert.equal(maintBlock.includes('date: parsed.date,'), false);
+    assert.equal(maintBlock.includes('odometer: parsed.odometer,'), false);
+    assert.equal(maintBlock.includes('cost: parsed.cost,'), false);
+    assert.match(maintBlock, /buildHonestBatchMaintLog/);
+    assert.match(appJs, /n > 0/);
+    const finish = appJs.slice(appJs.indexOf("finishBtn.addEventListener('click'"), appJs.indexOf('if (closeBtn)'));
+    assert.match(finish, /commitPendingBatchMaintReviews/);
+    assert.match(finish, /n > 0/);
+    assert.match(finish, /realFuelLogs\(\)/);
+  });
+
+  it('does not invent Otro when maintenance OCR finds no service keyword', () => {
+    const extractFn = appJs.slice(
+      appJs.indexOf('function extractMaintOcrProperties'),
+      appJs.indexOf('function extractFuelOcrProperties')
+    );
+    assert.match(extractFn, /let type = ''/);
+    assert.equal(extractFn.includes("let type = 'Otro'"), false);
+
+    const unreadType = honest.buildHonestBatchMaintLog({
+      date: '2026-05-10',
+      odometer: 45150,
+      cost: 35000,
+      type: ''
+    });
+    assert.equal(unreadType.type, '');
+    assert.equal(honest.isBatchMaintLogReady(unreadType), false);
+    assert.deepEqual(honest.batchMaintMissingFields(unreadType), ['type']);
+  });
+});
+
 describe('corrupted localStorage backup and no silent overwrite', () => {
   it('backs up unreadable JSON and does not overwrite the original state key', () => {
     const raw = '{not-json';

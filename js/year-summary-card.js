@@ -237,6 +237,70 @@
     return minSize;
   }
 
+  function measureChipLineWidth(chips, measureWidth, gap, separator) {
+    const list = Array.isArray(chips) ? chips : [];
+    if (!list.length) return 0;
+    let width = 0;
+    list.forEach(function (chip, index) {
+      if (index > 0) width += gap + separator + gap;
+      width += measureWidth(String(chip || ''));
+    });
+    return width;
+  }
+
+  function layoutYearSummaryCardStrip(chips, options) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const list = (Array.isArray(chips) ? chips : []).filter(function (chip) {
+      return chip != null && String(chip) !== '';
+    }).map(function (chip) { return String(chip); });
+    const maxWidth = Number.isFinite(opts.maxWidth) ? opts.maxWidth : 872;
+    const startSize = Number.isFinite(opts.startSize) ? opts.startSize : 26;
+    const minSize = Number.isFinite(opts.minSize) ? opts.minSize : 16;
+    const gap = Number.isFinite(opts.gap) ? opts.gap : 18;
+    const separator = Number.isFinite(opts.separator) ? opts.separator : 8;
+    const measureAt = typeof opts.measureWidth === 'function'
+      ? opts.measureWidth
+      : function (text, size) { return String(text || '').length * size * 0.56; };
+
+    function measureLine(line, size) {
+      return measureChipLineWidth(line, function (text) {
+        return measureAt(text, size);
+      }, gap, separator);
+    }
+
+    function fits(lines, size) {
+      return lines.every(function (line) {
+        return measureLine(line, size) <= maxWidth;
+      });
+    }
+
+    let size = startSize;
+    let lines = [list];
+    while (size >= minSize) {
+      if (fits([list], size)) {
+        return { lines: [list], fontSize: size, wrapped: false, maxWidth: maxWidth };
+      }
+      size -= 2;
+    }
+
+    size = startSize;
+    if (list.length >= 2) {
+      const firstCount = list.length === 3 ? 2 : Math.ceil(list.length / 2);
+      lines = [list.slice(0, firstCount), list.slice(firstCount)];
+    } else {
+      lines = [list];
+    }
+
+    while (size >= minSize) {
+      if (fits(lines, size)) {
+        return { lines: lines, fontSize: size, wrapped: lines.length > 1, maxWidth: maxWidth };
+      }
+      size -= 2;
+    }
+
+    return { lines: lines, fontSize: minSize, wrapped: lines.length > 1, maxWidth: maxWidth };
+  }
+
   function drawCard(ctx, view) {
     const w = CARD_WIDTH;
     const h = CARD_HEIGHT;
@@ -317,31 +381,54 @@
     });
 
     const stripY = tileTop + 3 * (tileH + tileGap) + 8;
+    const stripH = 118;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
-    fillRoundRect(ctx, 72, stripY, w - 144, 118, 20);
+    fillRoundRect(ctx, 72, stripY, w - 144, stripH, 20);
 
     const chips = [view.fillupsText];
     if (view.avgPriceText) chips.push(view.avgPriceText);
     if (view.gpxText) chips.push(view.gpxText);
 
+    const stripInnerLeft = 104;
+    const stripInnerRight = w - 104;
+    const stripMaxWidth = stripInnerRight - stripInnerLeft;
+    const layout = layoutYearSummaryCardStrip(chips, {
+      maxWidth: stripMaxWidth,
+      startSize: 26,
+      minSize: 16,
+      measureWidth: function (text, size) {
+        ctx.font = '600 ' + size + 'px ' + bodyFont;
+        return ctx.measureText(String(text || '')).width;
+      }
+    });
+
     ctx.fillStyle = '#e1e8ed';
-    ctx.font = '600 26px ' + bodyFont;
+    ctx.font = '600 ' + layout.fontSize + 'px ' + bodyFont;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    let chipX = 104;
-    const chipY = stripY + 59;
-    chips.forEach(function (chip, index) {
-      if (index > 0) {
-        ctx.fillStyle = '#ffb300';
-        ctx.beginPath();
-        ctx.arc(chipX + 8, chipY, 4, 0, Math.PI * 2);
-        ctx.fill();
-        chipX += 28;
-        ctx.fillStyle = '#e1e8ed';
-      }
-      ctx.font = '600 26px ' + bodyFont;
-      ctx.fillText(chip, chipX, chipY);
-      chipX += ctx.measureText(chip).width + 18;
+    const lineCount = layout.lines.length;
+    layout.lines.forEach(function (line, lineIndex) {
+      const chipY = lineCount === 1
+        ? stripY + (stripH / 2)
+        : stripY + 38 + lineIndex * 42;
+      const lineWidth = measureChipLineWidth(line, function (text) {
+        ctx.font = '600 ' + layout.fontSize + 'px ' + bodyFont;
+        return ctx.measureText(String(text || '')).width;
+      }, 18, 8);
+      let chipX = stripInnerLeft + Math.max(0, (stripMaxWidth - lineWidth) / 2);
+      line.forEach(function (chip, index) {
+        if (index > 0) {
+          ctx.fillStyle = '#ffb300';
+          ctx.beginPath();
+          ctx.arc(chipX + 8, chipY, 4, 0, Math.PI * 2);
+          ctx.fill();
+          chipX += 28;
+          ctx.fillStyle = '#e1e8ed';
+        }
+        ctx.font = '600 ' + layout.fontSize + 'px ' + bodyFont;
+        ctx.fillText(chip, chipX, chipY);
+        chipX += ctx.measureText(chip).width + 18;
+      });
     });
 
     ctx.fillStyle = '#8899a6';
@@ -440,6 +527,7 @@
     yearSummaryCardSignature: yearSummaryCardSignature,
     buildYearSummaryCardViewModel: buildYearSummaryCardViewModel,
     resolveBikeName: resolveBikeName,
+    layoutYearSummaryCardStrip: layoutYearSummaryCardStrip,
     waitForFonts: waitForFonts,
     renderYearSummaryCard: renderYearSummaryCard
   };

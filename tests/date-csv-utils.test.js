@@ -116,6 +116,31 @@ describe('CSV parser hardening', () => {
     assert.equal(utils.parseCsvLiters('15.2'), 15.2);
     assert.equal(utils.parseCsvCost('$16.500'), 16500);
     assert.equal(utils.parseCsvCost('16.500'), 16500);
+    assert.equal(utils.parseCsvLiters('15.200'), 15.2);
+    assert.equal(utils.parseCsvLiters('15,200'), 15.2);
+    assert.equal(utils.parseCsvOdometer('45.150'), 45150);
+  });
+
+  it('accepts explicit odometer 0 and rejects empty or non-numeric cells', () => {
+    assert.equal(utils.parseCsvOdometer('0'), 0);
+    assert.equal(utils.parseCsvOdometer('0 km'), 0);
+    assert.equal(utils.parseCsvOdometer(''), null);
+    assert.equal(utils.parseCsvOdometer('   '), null);
+    assert.equal(utils.parseCsvOdometer('abc'), null);
+    assert.equal(utils.parseCsvOdometer(null), null);
+
+    const csv = [
+      'Fecha;Kilometraje;Litros;Costo;Tipo;Notas',
+      '2026-05-15;;15.2;16500;Turismo;Sin km',
+      '2026-05-16;abc;15.2;16500;Turismo;Km invalido',
+      '2026-05-17;0;15.200;16500;Turismo;Cero explicito'
+    ].join('\n');
+    const parsed = utils.parseFuelCsv(csv);
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.errorCount, 2);
+    assert.equal(parsed.rows.length, 1);
+    assert.equal(parsed.rows[0].odometer, 0);
+    assert.equal(parsed.rows[0].liters, 15.2);
   });
 
   it('splits quoted fields that contain the delimiter and escaped quotes', () => {
