@@ -368,11 +368,42 @@
     };
   }
 
+  function isPlainObject(value) {
+    return !!value && typeof value === 'object' && !Array.isArray(value);
+  }
+
+  /**
+   * Backup JSON must be a plain object with array logs and object settings
+   * before any in-memory state is replaced.
+   */
+  function isValidBackupPayload(payload) {
+    if (!isPlainObject(payload)) return false;
+    if (!Array.isArray(payload.fuelLogs) || !Array.isArray(payload.maintLogs)) return false;
+    if (!isPlainObject(payload.settings)) return false;
+    if (Object.prototype.hasOwnProperty.call(payload, 'rides') && !Array.isArray(payload.rides)) return false;
+    if (Object.prototype.hasOwnProperty.call(payload, 'shelterChecks') && !isPlainObject(payload.shelterChecks)) {
+      return false;
+    }
+    if (Object.prototype.hasOwnProperty.call(payload, 'photos') && payload.photos != null && !isPlainObject(payload.photos)) {
+      return false;
+    }
+    return true;
+  }
+
+  /** User edits turn a sample row into a real log so stats include it after reload. */
+  function applyUserLogEdit(previous, fields) {
+    const merged = { ...(previous || {}), ...(fields || {}) };
+    if (previous && previous.isSeed === true) {
+      merged.isSeed = false;
+    }
+    return merged;
+  }
+
   function isFuelLogDuplicate(existingLogs, log) {
     const odo = Number(log && log.odometer);
     if (!(odo > 0)) return false;
     return (Array.isArray(existingLogs) ? existingLogs : []).some((entry) => (
-      entry && Number(entry.odometer) === odo
+      entry && !isSeedEntry(entry) && Number(entry.odometer) === odo
     ));
   }
 
@@ -384,7 +415,7 @@
     const odo = (rawOdo === 0 || rawOdo === '0') ? 0 : honestOcrOdometer(rawOdo);
     if (!date || !type || odo === null) return false;
     return (Array.isArray(existingLogs) ? existingLogs : []).some((entry) => {
-      if (!entry) return false;
+      if (!entry || isSeedEntry(entry)) return false;
       return honestOcrDate(entry.date) === date
         && honestOcrMaintType(entry.type) === type
         && Number(entry.odometer) === Number(odo);
@@ -426,6 +457,9 @@
     discardPendingBatchItem,
     discardAllPendingBatchItems,
     isFuelLogDuplicate,
-    isMaintLogDuplicate
+    isMaintLogDuplicate,
+    isPlainObject,
+    isValidBackupPayload,
+    applyUserLogEdit
   };
 });

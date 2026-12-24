@@ -562,6 +562,22 @@ function saveData() {
   }
 }
 
+function showToast(message, type) {
+  const el = document.getElementById('app-toast');
+  if (!el) {
+    alert(message);
+    return;
+  }
+  el.hidden = false;
+  el.textContent = message;
+  el.classList.remove('is-error', 'is-success', 'is-info');
+  el.classList.add(type === 'error' ? 'is-error' : (type === 'success' ? 'is-success' : 'is-info'));
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => {
+    el.hidden = true;
+  }, 5000);
+}
+
 function notifyUser(message, type) {
   if (typeof showToast === 'function') {
     showToast(message, type || 'info');
@@ -604,8 +620,7 @@ function statsBaselineOdo() {
 }
 
 function getMaxLoggedOdometer(excludeLogId) {
-  const initialOdo = parseInt(state.settings.initialOdo, 10) || 0;
-  let maxOdo = initialOdo;
+  let maxOdo = statsBaselineOdo();
   const allLogs = [...realFuelLogs(), ...realMaintLogs()];
   allLogs.forEach((log) => {
     if (excludeLogId && log.id === excludeLogId) return;
@@ -618,7 +633,7 @@ function getMaxLoggedOdometer(excludeLogId) {
 function validateFuelLogForm({ date, odometer, liters, cost, logId }) {
   const errors = [];
   const warnings = [];
-  const initialOdo = parseInt(state.settings.initialOdo, 10) || 0;
+  const initialOdo = statsBaselineOdo();
 
   if (!date) errors.push(typeof t === 'function' ? t('validation.dateRequired') : 'La fecha es obligatoria.');
   if (date && date > todayIsoDate()) {
@@ -648,7 +663,7 @@ function validateFuelLogForm({ date, odometer, liters, cost, logId }) {
 function validateMaintLogForm({ date, odometer, cost, logId }) {
   const errors = [];
   const warnings = [];
-  const initialOdo = parseInt(state.settings.initialOdo, 10) || 0;
+  const initialOdo = statsBaselineOdo();
 
   if (!date) errors.push(typeof t === 'function' ? t('validation.dateRequired') : 'La fecha es obligatoria.');
   if (date && date > todayIsoDate()) {
@@ -799,8 +814,12 @@ function usedRideFuelIds() {
 }
 
 function fuelSegmentKm(log) {
-  const initialOdo = parseInt(state.settings.initialOdo, 10) || 0;
-  const sorted = [...state.fuelLogs].sort((a, b) => new Date(a.date) - new Date(b.date));
+  const initialOdo = statsBaselineOdo();
+  const api = dateCsvApi();
+  const source = realFuelLogs();
+  const sorted = api && typeof api.sortFuelLogsChronologically === 'function'
+    ? api.sortFuelLogsChronologically(source)
+    : [...source].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((Number(a.odometer) || 0) - (Number(b.odometer) || 0)));
   const idx = sorted.findIndex((l) => l === log || l.id === log.id);
   if (idx < 0) return 0;
   const current = parseInt(sorted[idx].odometer, 10) || 0;
@@ -818,7 +837,7 @@ function fuelSegmentKm(log) {
 function matchFuelLogForRide(ride) {
   const used = usedRideFuelIds();
   const dates = [ride.date, addIsoDays(ride.date, 1)].filter(Boolean);
-  const candidates = state.fuelLogs.filter((l) => !used.has(l.id) && dates.includes(l.date));
+  const candidates = realFuelLogs().filter((l) => !used.has(l.id) && dates.includes(l.date));
   if (!candidates.length) return null;
   if (candidates.length === 1) return candidates[0];
   let best = candidates[0];
@@ -1500,8 +1519,15 @@ function updateHeaderOdometer() {
 // Calculation Utilities
 function calculateStats() {
   // Sort logs chronologically to ensure correct math
-  state.fuelLogs.sort((a, b) => new Date(a.date) - new Date(b.date));
-  state.maintLogs.sort((a, b) => new Date(a.date) - new Date(b.date));
+  const dateCsv = dateCsvApi();
+  if (dateCsv && typeof dateCsv.compareFuelLogsByDateThenOdo === 'function') {
+    state.fuelLogs.sort(dateCsv.compareFuelLogsByDateThenOdo);
+  } else {
+    state.fuelLogs.sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))
+      || ((Number(a.odometer) || 0) - (Number(b.odometer) || 0)));
+  }
+  state.maintLogs.sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))
+    || ((Number(a.odometer) || 0) - (Number(b.odometer) || 0)));
 
   const fuelLogs = realFuelLogs();
   const maintLogs = realMaintLogs();
@@ -1548,7 +1574,6 @@ function calculateStats() {
   let efficiencyCounts = 0;
   
   for (let i = 0; i < state.fuelLogs.length; i++) {
-    const currentOdoVal = state.fuelLogs[i].odometer;
     const ride = rideForFuelLog(state.fuelLogs[i]);
     const api = dateCsvApi();
     if (api) {
@@ -1560,41 +1585,48 @@ function calculateStats() {
       state.fuelLogs[i].gpsKm = null;
       state.fuelLogs[i].gpsEfficiency = null;
     }
+  }
 
-    if (isSeedLog(state.fuelLogs[i])) {
-      state.fuelLogs[i].efficiency = null;
-      continue;
-    }
-
-    if (currentOdoVal === 0) {
-      state.fuelLogs[i].efficiency = null;
-      continue;
-    }
-    
-    // Find the last real record with a non-zero odometer reading
-    let prevOdo = initialOdo;
-    for (let j = i - 1; j >= 0; j--) {
-      if (isSeedLog(state.fuelLogs[j])) continue;
-      if (state.fuelLogs[j].odometer > 0) {
-        prevOdo = state.fuelLogs[j].odometer;
-        break;
+  if (dateCsv && typeof dateCsv.applyFuelLogEfficiencies === 'function') {
+    const applied = dateCsv.applyFuelLogEfficiencies(state.fuelLogs, initialOdo);
+    totalEfficiencySum = applied.totalEfficiencySum;
+    efficiencyCounts = applied.efficiencyCounts;
+  } else {
+    for (let i = 0; i < state.fuelLogs.length; i++) {
+      const currentOdoVal = state.fuelLogs[i].odometer;
+      if (isSeedLog(state.fuelLogs[i])) {
+        state.fuelLogs[i].efficiency = null;
+        continue;
       }
-    }
-    
-    // If the previous non-zero odo is same as initialOdo and initialOdo is 0, we can't calculate efficiency
-    if (prevOdo === 0) {
-      state.fuelLogs[i].efficiency = null;
-      continue;
-    }
-    
-    const dist = currentOdoVal - prevOdo;
-    if (dist > 0 && state.fuelLogs[i].liters > 0) {
-      const eff = dist / state.fuelLogs[i].liters; // km/L
-      state.fuelLogs[i].efficiency = eff;
-      totalEfficiencySum += eff;
-      efficiencyCounts++;
-    } else {
-      state.fuelLogs[i].efficiency = null;
+      if (currentOdoVal === 0) {
+        state.fuelLogs[i].efficiency = null;
+        continue;
+      }
+      let prevOdo = initialOdo;
+      let intermediateLiters = 0;
+      for (let j = i - 1; j >= 0; j--) {
+        if (isSeedLog(state.fuelLogs[j])) continue;
+        if (state.fuelLogs[j].odometer > 0) {
+          prevOdo = state.fuelLogs[j].odometer;
+          break;
+        }
+        const extra = parseFloat(state.fuelLogs[j].liters);
+        if (Number.isFinite(extra) && extra > 0) intermediateLiters += extra;
+      }
+      if (prevOdo === 0) {
+        state.fuelLogs[i].efficiency = null;
+        continue;
+      }
+      const dist = currentOdoVal - prevOdo;
+      const litersUsed = parseFloat(state.fuelLogs[i].liters) + intermediateLiters;
+      if (dist > 0 && litersUsed > 0) {
+        const eff = dist / litersUsed;
+        state.fuelLogs[i].efficiency = eff;
+        totalEfficiencySum += eff;
+        efficiencyCounts++;
+      } else {
+        state.fuelLogs[i].efficiency = null;
+      }
     }
   }
   
@@ -2112,7 +2144,10 @@ function initFormListeners() {
     if (index === -1) {
       state.fuelLogs.push(logData);
     } else {
-      state.fuelLogs[index] = { ...previous, ...logData };
+      const honest = honestDataApi();
+      state.fuelLogs[index] = honest && typeof honest.applyUserLogEdit === 'function'
+        ? honest.applyUserLogEdit(previous, logData)
+        : { ...previous, ...logData, ...(previous && previous.isSeed === true ? { isSeed: false } : {}) };
     }
 
     unlinkRidesFromFuel(logData.id);
@@ -2203,7 +2238,10 @@ function initFormListeners() {
     if (index === -1) {
       state.maintLogs.push(maintData);
     } else {
-      state.maintLogs[index] = { ...previous, ...maintData };
+      const honest = honestDataApi();
+      state.maintLogs[index] = honest && typeof honest.applyUserLogEdit === 'function'
+        ? honest.applyUserLogEdit(previous, maintData)
+        : { ...previous, ...maintData, ...(previous && previous.isSeed === true ? { isSeed: false } : {}) };
     }
     
     saveData();
@@ -2260,7 +2298,10 @@ function initFormListeners() {
           updateUI();
           alert('¡Datos respaldados cargados correctamente!');
         } else {
-          alert('El formato del archivo JSON no coincide con el esquema requerido.');
+          notifyUser(
+            typeof t === 'function' ? t('backup.invalidPayload') : 'El formato del archivo JSON no coincide con el esquema requerido. El historial actual no se modificó.',
+            'error'
+          );
         }
       } catch (err) {
         alert('Error al leer el archivo JSON: ' + err.message);
@@ -2526,10 +2567,13 @@ async function ocrReadyImage(dataUrl) {
 }
 
 function highestKnownOdometer() {
-  if (state.fuelLogs.length > 0) {
-    return Math.max(...state.fuelLogs.map((l) => Number(l.odometer) || 0));
-  }
-  return parseInt(state.settings.initialOdo, 10) || 0;
+  const fuels = realFuelLogs();
+  const maints = realMaintLogs();
+  const readings = [...fuels, ...maints]
+    .map((l) => Number(l.odometer) || 0)
+    .filter((n) => n > 0);
+  if (readings.length > 0) return Math.max(...readings);
+  return statsBaselineOdo();
 }
 
 function parseHonestOcrDate(normalizedText) {
@@ -2831,7 +2875,7 @@ function parseAndImportCSV(text) {
       return;
     }
 
-    const deduped = api.dedupeFuelCsvRows(state.fuelLogs, parsed.rows);
+    const deduped = api.dedupeFuelCsvRows(realFuelLogs(), parsed.rows);
     const importedCount = deduped.accepted.length;
     const duplicateCount = deduped.duplicateCount;
     const errorCount = parsed.errorCount;
@@ -2839,8 +2883,9 @@ function parseAndImportCSV(text) {
     if (importedCount > 0) {
       appendParsedFuelCsvRows(deduped.accepted);
       const currentInitialOdo = parseInt(state.settings.initialOdo) || 0;
-      if (currentInitialOdo === 0 && state.fuelLogs.length > 0) {
-        const nonZeroOdos = state.fuelLogs.map(l => l.odometer).filter(o => o > 0);
+      const realLogs = realFuelLogs();
+      if (currentInitialOdo === 0 && realLogs.length > 0) {
+        const nonZeroOdos = realLogs.map((l) => l.odometer).filter((o) => o > 0);
         if (nonZeroOdos.length > 0) {
           state.settings.initialOdo = Math.min(...nonZeroOdos);
         }
@@ -3066,7 +3111,7 @@ async function processBatchFiles(files) {
           const parsed = extractFuelOcrProperties(ocrText);
           
           // Check if odometer duplicate exists
-          const existingOdos = new Set(state.fuelLogs.map(l => parseInt(l.odometer)));
+          const existingOdos = new Set(realFuelLogs().map((l) => parseInt(l.odometer, 10)));
           if (parsed.odometer > 0 && existingOdos.has(parsed.odometer)) {
             statusDiv.style.borderLeftColor = 'var(--accent-gold)';
             statusDiv.innerHTML = `<strong>${escapeHtml(file.name)}</strong>: <span style="color: var(--accent-gold);">Omitido.</span> Boleta de bencina duplicada en odómetro (${parsed.odometer.toLocaleString()} km).`;
@@ -3241,7 +3286,7 @@ function commitPendingBatchFuelReviews() {
   const accepted = [];
   let duplicateCount = 0;
   pendingBatchFuelReviews.forEach((item) => {
-    const duplicate = (api && api.isFuelLogDuplicate(state.fuelLogs.concat(accepted), item.log));
+    const duplicate = (api && api.isFuelLogDuplicate(realFuelLogs().concat(accepted), item.log));
     if (duplicate) {
       remaining.push(item);
       duplicateCount += 1;
@@ -3361,7 +3406,7 @@ function commitPendingBatchMaintReviews() {
   const accepted = [];
   let duplicateCount = 0;
   pendingBatchMaintReviews.forEach((item) => {
-    const duplicate = (api && api.isMaintLogDuplicate(state.maintLogs.concat(accepted), item.log));
+    const duplicate = (api && api.isMaintLogDuplicate(realMaintLogs().concat(accepted), item.log));
     if (duplicate) {
       remaining.push(item);
       duplicateCount += 1;
@@ -3562,7 +3607,7 @@ function parseAndMergeCSVData(text) {
     return { imported: 0, duplicates: 0, errors: parsed.reason === 'empty' ? 1 : (parsed.errorCount || 1) };
   }
 
-  const deduped = api.dedupeFuelCsvRows(state.fuelLogs, parsed.rows);
+  const deduped = api.dedupeFuelCsvRows(realFuelLogs(), parsed.rows);
   if (deduped.accepted.length) appendParsedFuelCsvRows(deduped.accepted);
   return {
     imported: deduped.accepted.length,
@@ -4273,10 +4318,24 @@ async function shareBackupFile() {
 }
 
 async function importBackupPayload(importedState) {
-  if (!importedState || !importedState.fuelLogs || !importedState.maintLogs || !importedState.settings) {
+  const honest = honestDataApi();
+  const valid = honest && typeof honest.isValidBackupPayload === 'function'
+    ? honest.isValidBackupPayload(importedState)
+    : !!(importedState
+      && typeof importedState === 'object'
+      && !Array.isArray(importedState)
+      && Array.isArray(importedState.fuelLogs)
+      && Array.isArray(importedState.maintLogs)
+      && importedState.settings
+      && typeof importedState.settings === 'object'
+      && !Array.isArray(importedState.settings)
+      && (!Object.prototype.hasOwnProperty.call(importedState, 'rides') || Array.isArray(importedState.rides)));
+  if (!valid) {
     return false;
   }
-  const photos = importedState.photos && typeof importedState.photos === 'object' ? importedState.photos : {};
+  const photos = importedState.photos && typeof importedState.photos === 'object' && !Array.isArray(importedState.photos)
+    ? importedState.photos
+    : {};
   const next = { ...importedState };
   delete next.photos;
   delete next.exportedAt;

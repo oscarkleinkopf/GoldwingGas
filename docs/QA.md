@@ -14,7 +14,7 @@ Checklist reproducible antes de merge o deploy. Servir con `python3 -m http.serv
 - [ ] Alta de carga con fecha, odómetro, litros, costo.
 - [ ] Edición y borrado desde la tabla.
 - [ ] Rechaza litros ≤ 0 o costo ≤ 0.
-- [ ] Rechaza odómetro menor al inicial configurado.
+- [ ] Rechaza odómetro menor al inicial configurado. Mientras existan filas seed, el `initialOdo` de ejemplo (45 000 km) no bloquea una carga real menor, p. ej. 12 000 km.
 - [ ] Avisa (confirm) si odómetro es menor al último registro.
 - [ ] Avisa (confirm) si la fecha es futura.
 - [ ] Odómetro `0` permitido (sin eficiencia en gráfico).
@@ -28,6 +28,7 @@ Checklist reproducible antes de merge o deploy. Servir con `python3 -m http.serv
 ## Respaldo
 
 - [ ] Export JSON descarga archivo con `photos` si hay boletas.
+- [ ] Un JSON malformado (p. ej. `fuelLogs` que no es array) se rechaza y no pisa el historial actual.
 - [ ] Borrar `localStorage` + IndexedDB → import JSON → fotos visibles de nuevo.
 - [ ] Banner de respaldo aparece sin `lastBackupAt`; desaparece tras descargar JSON.
 
