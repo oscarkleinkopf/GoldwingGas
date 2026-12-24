@@ -893,6 +893,26 @@ body {
   height: 250px;
 }
 
+.chart-offline-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  height: 100%;
+  margin: 0;
+  padding: 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  border: 1px dashed var(--panel-border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.chart-offline-placeholder[hidden] {
+  display: none !important;
+}
+
 /* Maintenance Lists & Progress */
 .schedules-grid {
   display: grid;

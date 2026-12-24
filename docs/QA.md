@@ -71,8 +71,11 @@ Checklist reproducible antes de merge o deploy. Servir con `python3 -m http.serv
 
 ## PWA / móvil
 
-- [ ] Manifest válido (DevTools → Application).
+- [ ] Manifest válido (DevTools → Application); `id`, `start_url` y `scope` relativos (`./`).
 - [ ] Service worker registrado.
+- [ ] Una versión nueva muestra **Nueva versión disponible** y no recarga sola a mitad de un formulario.
+- [ ] Sin Chart.js (CDN bloqueado) el tablero sigue pintando y los gráficos muestran un aviso offline.
+- [ ] Sin Tesseract.js, el OCR avisa y permite ingreso manual; no queda un spinner trabado.
 - [ ] **Android / Xiaomi (Chrome):** ⋮ → Instalar o Añadir a pantalla de inicio.
 - [ ] App instalada abre a pantalla completa (`display-mode: standalone`).
 - [ ] Menú de 5 tabs alineado con header y contenido en ancho ~390px.

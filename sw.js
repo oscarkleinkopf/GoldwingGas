@@ -1,6 +1,8 @@
 /* GoldwingGas — service worker (shell cache for offline / installable PWA) */
-const CACHE_VERSION = 'goldwinggas-v16';
+const CACHE_VERSION = 'goldwinggas-v17';
+const CDN_CACHE = 'goldwinggas-cdn-v1';
 const SHARE_INBOX = 'goldwinggas-share-inbox';
+const KEEP_CACHES = [CACHE_VERSION, CDN_CACHE, SHARE_INBOX];
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -34,14 +36,14 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_VERSION).then((cache) => cache.addAll(SHELL_ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_VERSION).then((cache) => cache.addAll(SHELL_ASSETS))
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_VERSION && k !== SHARE_INBOX).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => !KEEP_CACHES.includes(k)).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -60,7 +62,7 @@ async function handleShareTargetPost(request) {
       if (typeof file === 'string') continue;
       const text = await file.text();
       if (!/<gpx[\s>]/i.test(text) && !/topografix\.com\/GPX/i.test(text)) continue;
-      const name = encodeURIComponent(file.name || `beeline-${Date.now()}.gpx`);
+      const name = encodeURIComponent(file.name || `shared-${Date.now()}.gpx`);
       await inbox.put(
         `./share-inbox/${Date.now()}-${i++}.gpx`,
         new Response(text, {
@@ -74,7 +76,58 @@ async function handleShareTargetPost(request) {
   } catch (err) {
     console.warn('Share target error', err);
   }
-  return Response.redirect('./?share=beeline', 303);
+  return Response.redirect('./', 303);
+}
+
+function canCacheCdnResponse(res) {
+  return !!(res && res.ok && res.type !== 'opaque' && res.type !== 'opaqueredirect' && res.type !== 'error');
+}
+
+async function putCdnCache(request, response) {
+  try {
+    const cache = await caches.open(CDN_CACHE);
+    await cache.put(request, response);
+  } catch (err) {
+    console.warn('CDN cache put skipped', err);
+  }
+}
+
+async function matchCdnCache(request) {
+  try {
+    const cache = await caches.open(CDN_CACHE);
+    return await cache.match(request);
+  } catch (err) {
+    return undefined;
+  }
+}
+
+async function handleCdnFetch(request) {
+  try {
+    const cached = await matchCdnCache(request);
+    const networkPromise = fetch(request).then((res) => {
+      if (canCacheCdnResponse(res)) {
+        putCdnCache(request, res.clone());
+      }
+      return res;
+    });
+
+    if (cached) {
+      networkPromise.catch(() => {});
+      return cached;
+    }
+
+    try {
+      const fresh = await networkPromise;
+      if (fresh) return fresh;
+    } catch (err) {
+      const fallback = await matchCdnCache(request);
+      if (fallback) return fallback;
+    }
+    return Response.error();
+  } catch (err) {
+    const fallback = await matchCdnCache(request);
+    return fallback || Response.error();
+  }
 }
 
 self.addEventListener('fetch', (event) => {
@@ -88,7 +141,7 @@ self.addEventListener('fetch', (event) => {
 
   if (req.method !== 'GET') return;
 
-  // App shell: cache-first
+  // App shell: cache-first. CDN failures must never land in this cache.
   if (url.origin === self.location.origin) {
     event.respondWith(
       caches.match(req).then((cached) => {
@@ -96,7 +149,7 @@ self.addEventListener('fetch', (event) => {
         return fetch(req).then((res) => {
           const copy = res.clone();
           if (res.ok) {
-            caches.open(CACHE_VERSION).then((cache) => cache.put(req, copy));
+            caches.open(CACHE_VERSION).then((cache) => cache.put(req, copy)).catch(() => {});
           }
           return res;
         }).catch(() => caches.match('./index.html'));
@@ -105,16 +158,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // CDNs (Chart.js, Tesseract, fonts, FA): network-first, cache fallback
-  event.respondWith(
-    fetch(req)
-      .then((res) => {
-        const copy = res.clone();
-        if (res.ok) {
-          caches.open(CACHE_VERSION).then((cache) => cache.put(req, copy));
-        }
-        return res;
-      })
-      .catch(() => caches.match(req))
-  );
+  // CDNs (Chart.js, Tesseract, fonts, FA): stale-while-revalidate in a dedicated cache.
+  event.respondWith(handleCdnFetch(req));
 });
