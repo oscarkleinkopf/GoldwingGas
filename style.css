@@ -1088,6 +1088,20 @@ body {
   color: var(--text-muted);
 }
 
+.batch-review-discard {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 6px 10px;
+  font-size: 0.75rem;
+}
+
+#batch-modal-footer {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .form-control.is-missing {
   border-color: var(--accent-red);
   box-shadow: 0 0 0 1px var(--accent-red-glow);

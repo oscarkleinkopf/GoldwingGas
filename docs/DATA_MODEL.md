@@ -174,6 +174,7 @@ Requeridos: fecha, kilometraje, litros, costo.
 - `DD/MM/YYYY` o `DD-MM-YYYY` (año 2 dígitos → `20xx`)
 - Verbales: `14-Nov-2023`, `3-Ene-2024`, etc. (EN/ES)
 - Fallback `Date` del motor JS
+- Solo días civiles reales: se rechazan `2026-02-30`, `2026-02-29`, `2026-13-01`, `2026-04-31` y `00/00/2026`. `2024-02-29` sí es válido.
 
 ### Dedupe
 

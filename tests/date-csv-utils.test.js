@@ -191,6 +191,33 @@ describe('CSV parser hardening', () => {
     assert.equal(parsed.rows[1].notes, 'Copec, Ruta 5');
   });
 
+  it('rejects impossible calendar dates and keeps leap-day 2024-02-29', () => {
+    assert.equal(utils.isValidCalendarDate('2026-02-30'), false);
+    assert.equal(utils.isValidCalendarDate('2026-02-29'), false);
+    assert.equal(utils.isValidCalendarDate('2026-04-31'), false);
+    assert.equal(utils.isValidCalendarDate('2026-13-01'), false);
+    assert.equal(utils.isValidCalendarDate('2024-02-29'), true);
+    assert.equal(utils.isValidCalendarDate('2026-12-23'), true);
+    assert.equal(utils.parseExcelDate('2026-02-30'), '');
+    assert.equal(utils.parseExcelDate('2026-02-29'), '');
+    assert.equal(utils.parseExcelDate('2026-04-31'), '');
+    assert.equal(utils.parseExcelDate('2026-13-01'), '');
+    assert.equal(utils.parseExcelDate('00/00/2026'), '');
+    assert.equal(utils.parseExcelDate('2024-02-29'), '2024-02-29');
+    assert.equal(utils.parseExcelDate('2026-12-23'), '2026-12-23');
+    assert.equal(utils.parseExcelDate('29/02/2024'), '2024-02-29');
+    const csv = [
+      'Fecha;Kilometraje;Litros;Costo;Tipo;Notas',
+      '2026-02-30;45150;15.2;16500;Turismo;Fecha imposible',
+      '2024-02-29;45360;14.8;16100;Ciudad;Bisiesto'
+    ].join('\n');
+    const parsed = utils.parseFuelCsv(csv);
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.errorCount, 1);
+    assert.equal(parsed.rows.length, 1);
+    assert.equal(parsed.rows[0].date, '2024-02-29');
+  });
+
   it('deduplicates odometer > 0 and allows multiple odometer 0 rows', () => {
     const existing = [{ odometer: 45150 }];
     const incoming = [
