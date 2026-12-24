@@ -122,7 +122,7 @@ Detalles de columnas y schema: [DATA_MODEL.md](DATA_MODEL.md).
 | Archivo | Rol |
 |---------|-----|
 | `manifest.webmanifest` | `id`, `name`, `start_url`, `display: standalone`, iconos |
-| `sw.js` | Cache del shell local; CDNs network-first; aviso de actualización |
+| `sw.js` | Cache del shell local (`goldwinggas-v17`); CDNs en `goldwinggas-cdn-v1`; aviso de actualización sin recarga forzada |
 | `assets/icons/*` | Iconos 192/512 + maskable + favicon + apple-touch |
 | `initPwaInstall()` / `initServiceWorker()` en `app.js` | Banner de instalación, `beforeinstallprompt`, hints iOS/escritorio |
 | `share_target` + `file_handlers` | Recibe GPX compartidos desde Beeline (PWA instalada) |

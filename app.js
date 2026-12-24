@@ -990,31 +990,49 @@ async function importGpxFiles(fileList) {
   await importGpxTexts(items);
 }
 
+function stripShareQueryParam() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const share = params.get('share');
+    if (share !== 'beeline' && share !== 'gpx') return;
+    params.delete('share');
+    const next = params.toString();
+    const clean = window.location.pathname + (next ? `?${next}` : '') + window.location.hash;
+    window.history.replaceState({}, '', clean);
+  } catch (err) {
+    console.warn('No se pudo limpiar el parámetro share', err);
+  }
+}
+
 async function consumeSharedGpxInbox() {
-  if (!('caches' in window)) return;
+  if (!('caches' in window)) {
+    stripShareQueryParam();
+    return;
+  }
   try {
     const inbox = await caches.open('goldwinggas-share-inbox');
     const keys = await inbox.keys();
-    if (!keys.length) return;
+    if (!keys.length) {
+      stripShareQueryParam();
+      return;
+    }
     const items = [];
     for (const req of keys) {
       const res = await inbox.match(req);
       if (!res) continue;
       const text = await res.text();
-      const rawName = res.headers.get('X-Filename') || 'beeline.gpx';
+      const rawName = res.headers.get('X-Filename') || 'shared.gpx';
       const name = decodeURIComponent(rawName);
       items.push({ name, text });
       await inbox.delete(req);
     }
     if (items.length) {
       await importGpxTexts(items);
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('share') === 'beeline') {
-        window.history.replaceState({}, '', window.location.pathname);
-      }
     }
   } catch (err) {
     console.warn('No se pudieron leer GPX compartidos', err);
+  } finally {
+    stripShareQueryParam();
   }
 }
 
@@ -1881,10 +1899,62 @@ function renderMaintLogsTable() {
   });
 }
 
+const CHART_OFFLINE_MESSAGE = 'Gráfico no disponible sin conexión. El resto del tablero sigue funcionando.';
+const OCR_OFFLINE_MESSAGE = 'OCR no disponible sin conexión; puedes ingresar los datos manualmente';
+
+function isChartAvailable() {
+  return typeof Chart !== 'undefined' && Chart !== null;
+}
+
+function isTesseractAvailable() {
+  return typeof Tesseract !== 'undefined' && Tesseract !== null && typeof Tesseract.recognize === 'function';
+}
+
+function notifyOcrUnavailable() {
+  notifyUser(OCR_OFFLINE_MESSAGE, 'error');
+}
+
+function showChartOfflinePlaceholder(canvasOrId) {
+  const canvas = typeof canvasOrId === 'string'
+    ? document.getElementById(canvasOrId)
+    : canvasOrId;
+  if (!canvas) return;
+  const wrap = (canvas.closest && canvas.closest('.chart-wrapper')) || canvas.parentElement;
+  if (!wrap) return;
+  canvas.hidden = true;
+  let note = wrap.querySelector('.chart-offline-placeholder');
+  if (!note) {
+    note = document.createElement('p');
+    note.className = 'chart-offline-placeholder text-muted';
+    wrap.appendChild(note);
+  }
+  note.hidden = false;
+  note.textContent = CHART_OFFLINE_MESSAGE;
+}
+
+function clearChartOfflinePlaceholder(canvasOrId) {
+  const canvas = typeof canvasOrId === 'string'
+    ? document.getElementById(canvasOrId)
+    : canvasOrId;
+  if (!canvas) return;
+  canvas.hidden = false;
+  const wrap = (canvas.closest && canvas.closest('.chart-wrapper')) || canvas.parentElement;
+  if (!wrap) return;
+  const note = wrap.querySelector('.chart-offline-placeholder');
+  if (note) note.hidden = true;
+}
+
 // Chart.js Graph Rendering
 let fuelChart = null;
 function renderFuelChart() {
-  const ctx = document.getElementById('fuelChart').getContext('2d');
+  const canvas = document.getElementById('fuelChart');
+  if (!canvas) return;
+  if (!isChartAvailable()) {
+    showChartOfflinePlaceholder(canvas);
+    return;
+  }
+  clearChartOfflinePlaceholder(canvas);
+  const ctx = canvas.getContext('2d');
   
   // Clean logs with valid efficiency numbers, sorted chronologically
   const chartData = realFuelLogs()
@@ -1893,6 +1963,7 @@ function renderFuelChart() {
     
   if (fuelChart) {
     fuelChart.destroy();
+    fuelChart = null;
   }
   
   if (chartData.length === 0) {
@@ -1980,7 +2051,12 @@ function chartDarkOptions(yTitle) {
 }
 
 function renderExtraCharts() {
-  if (typeof Chart === 'undefined') return;
+  const extraIds = ['costChart', 'histChart', 'serviceGapChart'];
+  if (!isChartAvailable()) {
+    extraIds.forEach((id) => showChartOfflinePlaceholder(id));
+    return;
+  }
+  extraIds.forEach((id) => clearChartOfflinePlaceholder(id));
   const sortedFuel = [...realFuelLogs()].sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const loc = typeof getDateLocale === 'function' ? getDateLocale() : 'es-ES';
   const labels = sortedFuel.map((l) => new Date(l.date).toLocaleDateString(loc, { timeZone: 'UTC', month: 'short', day: 'numeric' }));
@@ -2609,31 +2685,51 @@ function parseHonestOcrOdometer(normalizedText, nearbyWindow) {
   return null;
 }
 
+function resetOcrScanUi(kind) {
+  const isMaint = kind === 'maint';
+  const laser = document.getElementById(isMaint ? 'scanner-maint-laser' : 'scanner-laser');
+  const statusOverlay = document.getElementById(isMaint ? 'scanner-maint-status' : 'scan-status');
+  if (laser) laser.style.display = 'none';
+  if (statusOverlay) statusOverlay.style.display = 'none';
+}
+
 // Convert uploaded file to base64 & run Tesseract.js OCR engine
 function handleOcrImage(file) {
   const reader = new FileReader();
   reader.onload = async function(e) {
     const originalData = e.target.result;
-    const base64Data = typeof preprocessReceiptImage === 'function'
-      ? await preprocessReceiptImage(originalData)
-      : originalData;
-    
-    // Save original (color) image to hidden form input
-    document.getElementById('fuel-image-data').value = originalData;
-    
-    // Render UI loading/scanning animations
     const previewContainer = document.getElementById('ocr-preview-container');
     const previewImg = document.getElementById('ocr-preview-img');
     const laser = document.getElementById('scanner-laser');
     const statusOverlay = document.getElementById('scan-status');
     const alertResult = document.getElementById('ocr-results-alert');
+
+    document.getElementById('fuel-image-data').value = originalData;
+    if (previewContainer) previewContainer.style.display = 'block';
+    if (previewImg) previewImg.src = originalData;
+
+    if (!isTesseractAvailable()) {
+      resetOcrScanUi('fuel');
+      if (alertResult) {
+        alertResult.style.display = 'flex';
+        const alertText = document.getElementById('ocr-alert-text');
+        if (alertText) alertText.textContent = OCR_OFFLINE_MESSAGE;
+      }
+      notifyOcrUnavailable();
+      return;
+    }
+
+    const base64Data = typeof preprocessReceiptImage === 'function'
+      ? await preprocessReceiptImage(originalData)
+      : originalData;
     
-    previewContainer.style.display = 'block';
-    previewImg.src = originalData;
-    laser.style.display = 'block';
-    statusOverlay.style.display = 'flex';
-    statusOverlay.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Cargando Tesseract OCR...`;
-    alertResult.style.display = 'none';
+    // Render UI loading/scanning animations
+    if (laser) laser.style.display = 'block';
+    if (statusOverlay) {
+      statusOverlay.style.display = 'flex';
+      statusOverlay.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Cargando Tesseract OCR...`;
+    }
+    if (alertResult) alertResult.style.display = 'none';
     
     // Call Tesseract.js
     Tesseract.recognize(
@@ -2654,9 +2750,8 @@ function handleOcrImage(file) {
       
     }).catch(err => {
       console.error("Tesseract Engine OCR error: ", err);
-      laser.style.display = 'none';
-      statusOverlay.style.display = 'none';
-      alert("Hubo un error procesando la imagen con OCR: " + err.message + ". Puedes rellenar los datos manualmente.");
+      resetOcrScanUi('fuel');
+      notifyUser("Hubo un error procesando la imagen con OCR: " + err.message + ". Puedes rellenar los datos manualmente.", 'error');
     });
   };
   
@@ -2748,24 +2843,36 @@ function handleMaintOcrImage(file) {
   const reader = new FileReader();
   reader.onload = async function(e) {
     const originalData = e.target.result;
-    const base64Data = await ocrReadyImage(originalData);
-    
-    // Save original (color) image to hidden form input
-    document.getElementById('maint-image-data').value = originalData;
-    
-    // Render UI loading/scanning animations
     const previewContainer = document.getElementById('ocr-maint-preview-container');
     const previewImg = document.getElementById('ocr-maint-preview-img');
     const laser = document.getElementById('scanner-maint-laser');
     const statusOverlay = document.getElementById('scanner-maint-status');
     const alertResult = document.getElementById('ocr-maint-results-alert');
+
+    document.getElementById('maint-image-data').value = originalData;
+    if (previewContainer) previewContainer.style.display = 'block';
+    if (previewImg) previewImg.src = originalData;
+
+    if (!isTesseractAvailable()) {
+      resetOcrScanUi('maint');
+      if (alertResult) {
+        alertResult.style.display = 'flex';
+        const alertText = document.getElementById('ocr-maint-alert-text');
+        if (alertText) alertText.textContent = OCR_OFFLINE_MESSAGE;
+      }
+      notifyOcrUnavailable();
+      return;
+    }
+
+    const base64Data = await ocrReadyImage(originalData);
     
-    previewContainer.style.display = 'block';
-    previewImg.src = originalData;
-    laser.style.display = 'block';
-    statusOverlay.style.display = 'flex';
-    statusOverlay.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Cargando Tesseract OCR...`;
-    alertResult.style.display = 'none';
+    // Render UI loading/scanning animations
+    if (laser) laser.style.display = 'block';
+    if (statusOverlay) {
+      statusOverlay.style.display = 'flex';
+      statusOverlay.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Cargando Tesseract OCR...`;
+    }
+    if (alertResult) alertResult.style.display = 'none';
     
     // Call Tesseract.js
     Tesseract.recognize(
@@ -2786,9 +2893,8 @@ function handleMaintOcrImage(file) {
       
     }).catch(err => {
       console.error("Tesseract Engine OCR error (Maint): ", err);
-      laser.style.display = 'none';
-      statusOverlay.style.display = 'none';
-      alert("Hubo un error procesando la imagen con OCR: " + err.message + ". Puedes rellenar los datos manualmente.");
+      resetOcrScanUi('maint');
+      notifyUser("Hubo un error procesando la imagen con OCR: " + err.message + ". Puedes rellenar los datos manualmente.", 'error');
     });
   };
   
@@ -3070,6 +3176,12 @@ async function processBatchFiles(files) {
         }
       } else if (file.type.startsWith('image/')) {
         // Handle Image OCR
+        if (!isTesseractAvailable()) {
+          notifyOcrUnavailable();
+          statusDiv.style.borderLeftColor = 'var(--accent-gold)';
+          statusDiv.innerHTML = `<strong>${escapeHtml(file.name)}</strong>: <span style="color: var(--accent-gold);">Omitido.</span> ${escapeHtml(OCR_OFFLINE_MESSAGE)}`;
+          continue;
+        }
         const originalImage = await readFileAsDataURL(file);
         const base64 = await ocrReadyImage(originalImage);
         
@@ -3587,6 +3699,9 @@ function readFileAsDataURL(file) {
 
 // Promise wrapper for Tesseract recognize
 function runTesseractOCR(base64, progressCallback) {
+  if (!isTesseractAvailable()) {
+    return Promise.reject(new Error(OCR_OFFLINE_MESSAGE));
+  }
   return new Promise((resolve, reject) => {
     Tesseract.recognize(
       base64,
@@ -3937,6 +4052,11 @@ let efficiencyStyleChart = null;
 function updateEfficiencyStyleChart() {
   const canvas = document.getElementById('efficiencyStyleChart');
   if (!canvas) return;
+  if (!isChartAvailable()) {
+    showChartOfflinePlaceholder(canvas);
+    return;
+  }
+  clearChartOfflinePlaceholder(canvas);
   
   const ctx = canvas.getContext('2d');
   
@@ -3952,6 +4072,7 @@ function updateEfficiencyStyleChart() {
   // Check if chart exists and destroy to avoid overlay bugs
   if (efficiencyStyleChart) {
     efficiencyStyleChart.destroy();
+    efficiencyStyleChart = null;
   }
   
   efficiencyStyleChart = new Chart(ctx, {
@@ -4019,11 +4140,44 @@ function isIosDevice() {
   return /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
 }
 
+let pendingSwUpdateReload = false;
+let swRegistration = null;
+
+function hasBlockingUiForReload() {
+  if (document.querySelector('.modal.open')) return true;
+  const active = document.activeElement;
+  if (!active) return false;
+  const tag = active.tagName;
+  if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') return false;
+  if (active.closest && (active.closest('form') || active.closest('.modal'))) return true;
+  return false;
+}
+
+function applyPendingServiceWorkerUpdate() {
+  pendingSwUpdateReload = true;
+  const waiting = swRegistration && swRegistration.waiting;
+  if (waiting) {
+    waiting.postMessage({ type: 'SKIP_WAITING' });
+    return;
+  }
+  if (!hasBlockingUiForReload()) {
+    window.location.reload();
+  } else {
+    pendingSwUpdateReload = false;
+    notifyUser('Termina de editar o cierra el formulario antes de actualizar.', 'info');
+    showSwUpdateBanner();
+  }
+}
+
 function initServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
 
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').then((reg) => {
+      swRegistration = reg;
+      if (reg.waiting && navigator.serviceWorker.controller) {
+        showSwUpdateBanner();
+      }
       reg.addEventListener('updatefound', () => {
         const newWorker = reg.installing;
         if (!newWorker) return;
@@ -4038,10 +4192,15 @@ function initServiceWorker() {
     });
   });
 
-  let refreshing = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (refreshing) return;
-    refreshing = true;
+    if (!pendingSwUpdateReload) return;
+    if (hasBlockingUiForReload()) {
+      pendingSwUpdateReload = false;
+      showSwUpdateBanner();
+      notifyUser('Hay una versión nueva. Termina de editar y pulsa Actualizar.', 'info');
+      return;
+    }
+    pendingSwUpdateReload = false;
     window.location.reload();
   });
 }
@@ -4054,11 +4213,7 @@ function showSwUpdateBanner() {
   if (reloadBtn && !reloadBtn.dataset.bound) {
     reloadBtn.dataset.bound = '1';
     reloadBtn.addEventListener('click', () => {
-      if (navigator.serviceWorker.controller) {
-        navigator.serviceWorker.controller.postMessage({ type: 'SKIP_WAITING' });
-      } else {
-        window.location.reload();
-      }
+      applyPendingServiceWorkerUpdate();
     });
   }
 }

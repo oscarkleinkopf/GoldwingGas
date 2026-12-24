@@ -23,6 +23,12 @@ function shareInboxFromSw(src) {
   return match[1];
 }
 
+function cdnCacheFromSw(src) {
+  const match = src.match(/const CDN_CACHE = '([^']+)'/);
+  assert.ok(match, 'sw.js must declare CDN_CACHE');
+  return match[1];
+}
+
 function shellAssetsFromSw(src) {
   const match = src.match(/const SHELL_ASSETS = \[([\s\S]*?)\];/);
   assert.ok(match, 'sw.js must declare SHELL_ASSETS');
@@ -125,12 +131,15 @@ function createCacheStorage() {
   };
 }
 
-function loadServiceWorker() {
+function loadServiceWorker(options = {}) {
   const listeners = Object.create(null);
   const storage = createCacheStorage();
+  const skipWaitingCalls = [];
   const selfObj = {
     location: { origin: 'https://goldwinggas.test' },
-    skipWaiting: async () => {},
+    skipWaiting: async () => {
+      skipWaitingCalls.push(Date.now());
+    },
     clients: { claim: async () => {} },
     addEventListener(type, handler) {
       listeners[type] = handler;
@@ -142,16 +151,30 @@ function loadServiceWorker() {
     caches: storage.caches,
     addEventListener: selfObj.addEventListener,
     Response,
+    Request,
     URL,
     console,
-    fetch: async () => {
+    fetch: options.fetch || (async () => {
       throw new Error('network disabled in sw tests');
-    }
+    })
   };
   context.globalThis = context;
 
   vm.runInNewContext(swSrc, context, { filename: 'sw.js' });
-  return { listeners, storage, self: selfObj };
+  return { listeners, storage, self: selfObj, skipWaitingCalls };
+}
+
+async function dispatchFetch(handler, request) {
+  assert.equal(typeof handler, 'function', 'service worker fetch handler missing');
+  let responded = Promise.resolve(undefined);
+  const event = {
+    request,
+    respondWith(promise) {
+      responded = Promise.resolve(promise);
+    }
+  };
+  handler(event);
+  return responded;
 }
 
 async function dispatchExtendable(handler, extra) {
@@ -215,9 +238,28 @@ describe('sw.js precache covers local index.html assets', () => {
 
   it('bumps CACHE_VERSION so installed PWAs recache the new shell', () => {
     const version = cacheVersionFromSw(swSrc);
+    assert.equal(version, 'goldwinggas-v17');
     assert.match(version, /^goldwinggas-v\d+$/);
     assert.notEqual(version, 'goldwinggas-v9');
     assert.notEqual(version, 'goldwinggas-v10');
+    assert.notEqual(version, 'goldwinggas-v16');
+  });
+
+  it('stores third-party CDN assets in a dedicated cache, not the app shell', () => {
+    const cdn = cdnCacheFromSw(swSrc);
+    assert.equal(cdn, 'goldwinggas-cdn-v1');
+    assert.match(swSrc, /caches\.open\(CDN_CACHE\)/);
+    assert.match(swSrc, /handleCdnFetch/);
+    const shellPuts = [...swSrc.matchAll(/caches\.open\(CACHE_VERSION\)/g)];
+    assert.ok(shellPuts.length >= 1);
+    const cdnStart = swSrc.indexOf('async function handleCdnFetch');
+    const cdnEnd = swSrc.indexOf("self.addEventListener('fetch'");
+    const cdnBlock = swSrc.slice(cdnStart, cdnEnd);
+    assert.equal(cdnBlock.includes('caches.open(CACHE_VERSION)'), false);
+    assert.match(cdnBlock, /matchCdnCache/);
+    assert.match(cdnBlock, /putCdnCache/);
+    assert.match(swSrc, /async function putCdnCache[\s\S]*caches\.open\(CDN_CACHE\)/);
+    assert.match(swSrc, /url\.origin === self\.location\.origin/);
   });
 
   it('keeps SHARE_INBOX aligned with the cache name read by app.js', () => {
@@ -245,6 +287,10 @@ describe('sw.js activate cache pruning', () => {
     await previousShell.put('./style.css', new Response('old-css'));
     const currentShell = await harness.storage.caches.open(cacheVersion);
     await currentShell.put('./index.html', new Response('current-shell'));
+    const cdnCache = await harness.storage.caches.open(cdnCacheFromSw(swSrc));
+    await cdnCache.put('https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js', new Response('chart-cdn'));
+    const staleCdn = await harness.storage.caches.open('goldwinggas-cdn-v0');
+    await staleCdn.put('https://cdn.example/old.js', new Response('old-cdn'));
     const inbox = await harness.storage.caches.open(shareInbox);
     await inbox.put(
       gpxKey,
@@ -266,6 +312,8 @@ describe('sw.js activate cache pruning', () => {
     assert.equal(remaining.includes('goldwinggas-v9'), false);
     assert.equal(remaining.includes(cacheVersion), true);
     assert.equal(remaining.includes(shareInbox), true);
+    assert.equal(remaining.includes(cdnCacheFromSw(swSrc)), true);
+    assert.equal(remaining.includes('goldwinggas-cdn-v0'), false);
 
     const shell = await harness.storage.caches.open(cacheVersion);
     const shellHit = await shell.match('./index.html');
@@ -292,5 +340,133 @@ describe('sw.js activate cache pruning', () => {
     for (const asset of shellAssetsFromSw(swSrc)) {
       assert.ok(keys.includes(asset), `install did not precache ${asset}`);
     }
+  });
+
+  it('does not call skipWaiting during install so an update can wait for the user', async () => {
+    await dispatchExtendable(harness.listeners.install);
+    assert.equal(harness.skipWaitingCalls.length, 0);
+    const installHandler = swSrc.slice(
+      swSrc.indexOf("self.addEventListener('install'"),
+      swSrc.indexOf("self.addEventListener('activate'")
+    );
+    assert.equal(installHandler.includes('skipWaiting'), false);
+  });
+});
+
+describe('sw.js SKIP_WAITING and CDN isolation', () => {
+  it('activates a waiting worker only after a SKIP_WAITING message', async () => {
+    const harness = loadServiceWorker();
+    assert.equal(typeof harness.listeners.message, 'function');
+    harness.listeners.message({ data: { type: 'OTHER' } });
+    assert.equal(harness.skipWaitingCalls.length, 0);
+    harness.listeners.message({ data: { type: 'SKIP_WAITING' } });
+    assert.equal(harness.skipWaitingCalls.length, 1);
+    assert.match(appJs, /pendingSwUpdateReload/);
+    assert.match(appJs, /waiting\.postMessage\(\{\s*type:\s*'SKIP_WAITING'\s*\}\)/);
+    const controller = appJs.slice(
+      appJs.indexOf("navigator.serviceWorker.addEventListener('controllerchange'"),
+      appJs.indexOf('function showSwUpdateBanner')
+    );
+    assert.match(controller, /window\.location\.reload\(\)/);
+    assert.match(appJs, /if\s*\(\s*!pendingSwUpdateReload\s*\)\s*return/);
+    assert.equal(appJs.includes('navigator.serviceWorker.controller.postMessage({ type: \'SKIP_WAITING\' })'), false);
+  });
+
+  it('redirects a successful GPX share to a clean app URL', () => {
+    assert.match(swSrc, /Response\.redirect\('\.\/',\s*303\)/);
+    assert.equal(swSrc.includes('?share=beeline'), false);
+    assert.match(appJs, /function stripShareQueryParam/);
+    assert.match(appJs, /share !== 'beeline' && share !== 'gpx'/);
+  });
+
+  it('caches a successful CDN response in goldwinggas-cdn-v1 and never in the shell cache', async () => {
+    const cdnUrl = 'https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js';
+    const harness = loadServiceWorker({
+      fetch: async () => new Response('chart-js', { status: 200, headers: { 'Content-Type': 'application/javascript' } })
+    });
+    await dispatchExtendable(harness.listeners.install);
+    const response = await dispatchFetch(
+      harness.listeners.fetch,
+      new Request(cdnUrl)
+    );
+    assert.equal(await response.text(), 'chart-js');
+
+    const cdn = await harness.storage.caches.open(cdnCacheFromSw(swSrc));
+    const cached = await cdn.match(cdnUrl);
+    assert.ok(cached, 'CDN response was not stored in the dedicated CDN cache');
+    assert.equal(await cached.text(), 'chart-js');
+
+    const shell = await harness.storage.caches.open(cacheVersionFromSw(swSrc));
+    assert.equal(await shell.match(cdnUrl), undefined);
+  });
+
+  it('falls back to the CDN cache when the network fails, without throwing', async () => {
+    const cdnUrl = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    const harness = loadServiceWorker({
+      fetch: async () => {
+        throw new Error('offline');
+      }
+    });
+    const cdn = await harness.storage.caches.open(cdnCacheFromSw(swSrc));
+    await cdn.put(cdnUrl, new Response('cached-tesseract', { status: 200 }));
+
+    const response = await dispatchFetch(harness.listeners.fetch, new Request(cdnUrl));
+    assert.ok(response);
+    assert.equal(await response.text(), 'cached-tesseract');
+  });
+
+  it('does not cache a cross-origin 200 GET from a host outside the CDN allowlist', async () => {
+    const evilUrl = 'https://evil.example/payload.js';
+    const allowedUrl = 'https://fonts.gstatic.com/s/montserrat/v31/font.woff2';
+    const harness = loadServiceWorker({
+      fetch: async (req) => new Response(`ok:${typeof req === 'string' ? req : req.url}`, { status: 200 })
+    });
+    await dispatchExtendable(harness.listeners.install);
+
+    let intercepted = false;
+    harness.listeners.fetch({
+      request: new Request(evilUrl),
+      respondWith() {
+        intercepted = true;
+      }
+    });
+    assert.equal(intercepted, false, 'non-allowlisted cross-origin GET must not be intercepted');
+
+    const keys = await harness.storage.caches.keys();
+    for (const name of keys) {
+      const cache = await harness.storage.caches.open(name);
+      assert.equal(await cache.match(evilUrl), undefined, `${evilUrl} was stored in ${name}`);
+    }
+
+    const allowed = await dispatchFetch(harness.listeners.fetch, new Request(allowedUrl));
+    assert.equal(await allowed.text(), `ok:${allowedUrl}`);
+    const cdn = await harness.storage.caches.open(cdnCacheFromSw(swSrc));
+    const cachedAllowed = await cdn.match(allowedUrl);
+    assert.ok(cachedAllowed, 'allowlisted CDN host was not stored in goldwinggas-cdn-v1');
+    assert.equal(await cachedAllowed.text(), `ok:${allowedUrl}`);
+    assert.match(swSrc, /cdn\.jsdelivr\.net/);
+    assert.match(swSrc, /fonts\.googleapis\.com/);
+    assert.match(swSrc, /fonts\.gstatic\.com/);
+    assert.match(swSrc, /cdnjs\.cloudflare\.com/);
+    assert.match(swSrc, /tessdata\.projectnaptha\.com/);
+    assert.match(swSrc, /isAllowlistedCdnUrl/);
+  });
+
+  it('returns a safe error response when a CDN fetch fails and nothing is cached', async () => {
+    const harness = loadServiceWorker({
+      fetch: async () => {
+        throw new Error('cdn down');
+      }
+    });
+    const response = await dispatchFetch(
+      harness.listeners.fetch,
+      new Request('https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js')
+    );
+    assert.ok(response);
+    assert.equal(response.type === 'error' || response.ok === false, true);
+
+    const shell = await harness.storage.caches.open(cacheVersionFromSw(swSrc));
+    const shellKeys = await shell.keys();
+    assert.equal(shellKeys.some((key) => String(key).includes('cdn.jsdelivr.net')), false);
   });
 });
