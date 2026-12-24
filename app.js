@@ -562,14 +562,29 @@ function saveData() {
   }
 }
 
-function showToast(message, type) {
-  const el = document.getElementById('app-toast');
-  if (!el) {
-    alert(message);
-    return;
+function ensureAppToast() {
+  let el = document.getElementById('app-toast');
+  if (el) {
+    if (!el.getAttribute('role')) el.setAttribute('role', 'status');
+    if (!el.getAttribute('aria-live')) el.setAttribute('aria-live', 'polite');
+    return el;
   }
+  el = document.createElement('div');
+  el.id = 'app-toast';
+  el.className = 'app-toast';
+  el.hidden = true;
+  el.setAttribute('role', 'status');
+  el.setAttribute('aria-live', 'polite');
+  el.setAttribute('aria-atomic', 'true');
+  if (document.body) document.body.appendChild(el);
+  return el;
+}
+
+function showToast(message, type) {
+  const el = ensureAppToast();
+  if (!el) return;
   el.hidden = false;
-  el.textContent = message;
+  el.textContent = String(message == null ? '' : message);
   el.classList.remove('is-error', 'is-success', 'is-info');
   el.classList.add(type === 'error' ? 'is-error' : (type === 'success' ? 'is-success' : 'is-info'));
   clearTimeout(showToast._timer);
@@ -579,11 +594,7 @@ function showToast(message, type) {
 }
 
 function notifyUser(message, type) {
-  if (typeof showToast === 'function') {
-    showToast(message, type || 'info');
-    return;
-  }
-  alert(message);
+  showToast(message, type || 'info');
 }
 
 function todayIsoDate() {
@@ -1090,7 +1101,7 @@ function updateUI() {
   const bikeNameEl = document.getElementById('settings-bike-name');
   if (bikeNameEl) bikeNameEl.value = state.settings.bikeName || '';
   document.getElementById('settings-initial-odo').value = state.settings.initialOdo;
-  document.getElementById('settings-currency').value = state.settings.currency;
+  document.getElementById('settings-currency').value = normalizeCurrencySymbol(state.settings.currency);
   const langEl = document.getElementById('settings-language');
   if (langEl) langEl.value = state.settings.lang || 'es';
   if (typeof applyI18n === 'function') applyI18n();
@@ -1213,16 +1224,25 @@ function yearSummaryExportPreparingLabel() {
   return 'Preparando tarjeta...';
 }
 
+function yearSummaryCanExportPng(summary) {
+  const api = yearSummaryApi();
+  if (api && typeof api.canExportYearSummaryCard === 'function') {
+    return api.canExportYearSummaryCard(summary);
+  }
+  const fillups = Number(summary && summary.fillups);
+  return !!(summary && summary.hasData === true && Number.isFinite(fillups) && fillups > 0);
+}
+
 function yearSummaryCardCacheReady(summary) {
   const api = yearSummaryCardApi();
-  if (!api || !summary || summary.hasData !== true) return false;
+  if (!api || !summary || summary.hasData !== true || !yearSummaryCanExportPng(summary)) return false;
   const key = api.yearSummaryCardSignature(summary, yearSummaryCardRenderOptions(summary));
   return yearSummaryCardCache.key === key && !!yearSummaryCardCache.file && !!yearSummaryCardCache.blob;
 }
 
 function yearSummaryCardCachePreparing(summary) {
   const api = yearSummaryCardApi();
-  if (!api || !summary || summary.hasData !== true) return false;
+  if (!api || !summary || summary.hasData !== true || !yearSummaryCanExportPng(summary)) return false;
   const key = api.yearSummaryCardSignature(summary, yearSummaryCardRenderOptions(summary));
   return yearSummaryCardCache.key === key && !!yearSummaryCardCache.promise && !yearSummaryCardCacheReady(summary);
 }
@@ -1257,7 +1277,7 @@ function yearSummaryCardRenderOptions(summary) {
 
 function prepareYearSummaryCardExport(summary) {
   const api = yearSummaryCardApi();
-  if (!api || !summary || summary.hasData !== true) {
+  if (!api || !summary || summary.hasData !== true || !yearSummaryCanExportPng(summary)) {
     clearYearSummaryCardCache();
     return Promise.resolve(null);
   }
@@ -1302,7 +1322,7 @@ function onYearSummaryExportClick() {
   const api = yearSummaryApi();
   const year = selectedSummaryYear == null ? currentSummaryYear() : selectedSummaryYear;
   const summary = api ? api.computeYearSummary(state, year) : null;
-  if (!summary || summary.hasData !== true) return;
+  if (!summary || summary.hasData !== true || !yearSummaryCanExportPng(summary)) return;
 
   const cached = yearSummaryCardCache;
   const filename = cached.filename
@@ -1352,7 +1372,7 @@ function renderYearSummaryExportSlot(summary) {
   const slot = document.getElementById('year-summary-export-slot');
   if (!slot) return;
 
-  if (!summary || summary.hasData !== true) {
+  if (!summary || summary.hasData !== true || !yearSummaryCanExportPng(summary)) {
     while (slot.firstChild) slot.removeChild(slot.firstChild);
     clearYearSummaryCardCache();
     return;
@@ -1721,7 +1741,7 @@ function updateMaintenanceStatus(currentOdo) {
     const remaining = Math.max(0, sched.interval - kmSince);
     const progressPercent = Math.min(100, (kmSince / sched.interval) * 100);
     
-    // Determine status (green, yellow, red)
+    // Determine status (green, yellow, red) and matching CSS severity classes
     let statusClass = 'green';
     let labelText = 'OK';
     if (progressPercent >= 100) {
@@ -1731,6 +1751,7 @@ function updateMaintenanceStatus(currentOdo) {
       statusClass = 'yellow';
       labelText = 'PRÓXIMO';
     }
+    const barClass = statusClass === 'red' ? 'danger' : (statusClass === 'yellow' ? 'warning' : '');
     
     // Update Dashboard Indicator Lamps
     const lamp = document.getElementById(getLampId(type));
@@ -1749,7 +1770,7 @@ function updateMaintenanceStatus(currentOdo) {
       </div>
       <div class="maint-interval">Intervalo: cada ${sched.interval.toLocaleString()} km</div>
       <div class="maint-bar-container">
-        <div class="maint-bar ${statusClass}" style="width: ${progressPercent}%"></div>
+        <div class="maint-bar${barClass ? ' ' + barClass : ''}" style="width: ${progressPercent}%"></div>
       </div>
       <div class="maint-sched-footer">
         <span>Último: ${lastMaintOdo.toLocaleString()} km (${lastMaintDate})</span>
@@ -2149,6 +2170,64 @@ function renderExtraCharts() {
   }
 }
 
+function resetFuelLogForm() {
+  const form = document.getElementById('form-fuel-log');
+  if (form) form.reset();
+  const indexEl = document.getElementById('fuel-log-index');
+  if (indexEl) indexEl.value = '-1';
+  const imageEl = document.getElementById('fuel-image-data');
+  if (imageEl) imageEl.value = '';
+  const photoEl = document.getElementById('fuel-photo-id');
+  if (photoEl) photoEl.value = '';
+  const notesEl = document.getElementById('fuel-notes');
+  if (notesEl) notesEl.value = '';
+  const preview = document.getElementById('ocr-preview-container');
+  if (preview) preview.style.display = 'none';
+  const previewImg = document.getElementById('ocr-preview-img');
+  if (previewImg) previewImg.src = '';
+  const ocrAlert = document.getElementById('ocr-results-alert');
+  if (ocrAlert) ocrAlert.style.display = 'none';
+  const ocrInput = document.getElementById('ocr-file-input');
+  if (ocrInput) ocrInput.value = '';
+}
+
+function closeFuelModal() {
+  const fuelModal = document.getElementById('modal-fuel');
+  if (fuelModal) fuelModal.classList.remove('open');
+  resetFuelLogForm();
+}
+
+function resetMaintLogForm() {
+  const form = document.getElementById('form-maint-log');
+  if (form) form.reset();
+  const indexEl = document.getElementById('maint-log-index');
+  if (indexEl) indexEl.value = '-1';
+  const imageEl = document.getElementById('maint-image-data');
+  if (imageEl) imageEl.value = '';
+  const photoEl = document.getElementById('maint-photo-id');
+  if (photoEl) photoEl.value = '';
+  const preview = document.getElementById('ocr-maint-preview-container');
+  if (preview) preview.style.display = 'none';
+  const previewImg = document.getElementById('ocr-maint-preview-img');
+  if (previewImg) previewImg.src = '';
+  const ocrAlert = document.getElementById('ocr-maint-results-alert');
+  if (ocrAlert) ocrAlert.style.display = 'none';
+  const ocrInput = document.getElementById('ocr-maint-file-input');
+  if (ocrInput) ocrInput.value = '';
+}
+
+function closeMaintModal() {
+  const maintModal = document.getElementById('modal-maint');
+  if (maintModal) maintModal.classList.remove('open');
+  resetMaintLogForm();
+}
+
+function normalizeCurrencySymbol(value) {
+  const raw = String(value == null ? '' : value).trim();
+  if (!raw) return '$';
+  return raw.slice(0, 3);
+}
+
 // Modal handling & forms submission listeners
 function initFormListeners() {
   // Fuel Modal open buttons
@@ -2158,22 +2237,9 @@ function initFormListeners() {
   openFuelBtns.forEach(btn => {
     if (btn) {
       btn.addEventListener('click', () => {
-        // Reset form
-        document.getElementById('form-fuel-log').reset();
-        document.getElementById('fuel-log-index').value = "-1";
-        document.getElementById('fuel-image-data').value = "";
-        document.getElementById('fuel-photo-id').value = "";
-        
-        // Hide OCR preview
-        document.getElementById('ocr-preview-container').style.display = 'none';
-        document.getElementById('ocr-preview-img').src = '';
-        document.getElementById('ocr-results-alert').style.display = 'none';
-        document.getElementById('ocr-file-input').value = '';
-        
-        // Set date to today
+        resetFuelLogForm();
         document.getElementById('fuel-date').value = todayIsoDate();
         populateFuelRideSelect('', '');
-        
         fuelModal.classList.add('open');
       });
     }
@@ -2181,10 +2247,10 @@ function initFormListeners() {
   
   // Close Fuel Modal
   document.getElementById('close-fuel-modal').addEventListener('click', () => {
-    fuelModal.classList.remove('open');
+    closeFuelModal();
   });
   document.getElementById('btn-cancel-fuel').addEventListener('click', () => {
-    fuelModal.classList.remove('open');
+    closeFuelModal();
   });
   
   // Save Fuel Log Form
@@ -2198,6 +2264,8 @@ function initFormListeners() {
     const cost = parseInt(document.getElementById('fuel-cost').value);
     const type = document.getElementById('fuel-type').value;
     const station = document.getElementById('fuel-station').value;
+    const notesEl = document.getElementById('fuel-notes');
+    const notes = notesEl ? String(notesEl.value || '').trim() : '';
     const imageData = document.getElementById('fuel-image-data').value;
     const existingPhotoId = document.getElementById('fuel-photo-id').value;
     const rideId = document.getElementById('fuel-ride-id') ? document.getElementById('fuel-ride-id').value : '';
@@ -2224,7 +2292,7 @@ function initFormListeners() {
       cost,
       type,
       station,
-      notes: (previous && previous.notes) || '',
+      notes,
       photoId: existingPhotoId || (previous && previous.photoId) || '',
       image: ''
     };
@@ -2250,7 +2318,7 @@ function initFormListeners() {
     
     saveData();
     updateUI();
-    fuelModal.classList.remove('open');
+    closeFuelModal();
   });
   
   // Maintenance Modal open buttons
@@ -2260,17 +2328,7 @@ function initFormListeners() {
   openMaintBtns.forEach(btn => {
     if (btn) {
       btn.addEventListener('click', () => {
-        document.getElementById('form-maint-log').reset();
-        document.getElementById('maint-log-index').value = "-1";
-        document.getElementById('maint-image-data').value = "";
-        document.getElementById('maint-photo-id').value = "";
-        
-        // Hide OCR preview
-        document.getElementById('ocr-maint-preview-container').style.display = 'none';
-        document.getElementById('ocr-maint-preview-img').src = '';
-        document.getElementById('ocr-maint-results-alert').style.display = 'none';
-        document.getElementById('ocr-maint-file-input').value = '';
-        
+        resetMaintLogForm();
         document.getElementById('maint-date').value = todayIsoDate();
         populateMaintTypeSelect('Cambio de Aceite y Filtro');
         maintModal.classList.add('open');
@@ -2280,10 +2338,10 @@ function initFormListeners() {
   
   // Close Maintenance Modal
   document.getElementById('close-maint-modal').addEventListener('click', () => {
-    maintModal.classList.remove('open');
+    closeMaintModal();
   });
   document.getElementById('btn-cancel-maint').addEventListener('click', () => {
-    maintModal.classList.remove('open');
+    closeMaintModal();
   });
   
   // Save Maintenance Log Form
@@ -2338,7 +2396,7 @@ function initFormListeners() {
     
     saveData();
     updateUI();
-    maintModal.classList.remove('open');
+    closeMaintModal();
   });
   
   // Image Viewer Close
@@ -2355,14 +2413,14 @@ function initFormListeners() {
     const bikeNameInput = document.getElementById('settings-bike-name');
     state.settings.bikeName = bikeNameInput ? String(bikeNameInput.value || '').trim() : (state.settings.bikeName || '');
     state.settings.initialOdo = parseInt(document.getElementById('settings-initial-odo').value) || 0;
-    state.settings.currency = document.getElementById('settings-currency').value || '$';
+    state.settings.currency = normalizeCurrencySymbol(document.getElementById('settings-currency').value);
     const langEl = document.getElementById('settings-language');
     if (langEl) state.settings.lang = langEl.value === 'en' ? 'en' : 'es';
     
     saveData();
     if (typeof applyI18n === 'function') applyI18n();
     updateUI();
-    alert(typeof t === 'function' ? t('settings.saved') : 'Configuración de la moto guardada con éxito.');
+    notifyUser(typeof t === 'function' ? t('settings.saved') : 'Configuración de la moto guardada con éxito.', 'success');
   });
   
   // Export/Import JSON data
@@ -2472,6 +2530,8 @@ window.editFuelLog = async function(index) {
   document.getElementById('fuel-cost').value = log.cost;
   document.getElementById('fuel-type').value = log.type;
   document.getElementById('fuel-station').value = log.station || '';
+  const fuelNotesEl = document.getElementById('fuel-notes');
+  if (fuelNotesEl) fuelNotesEl.value = log.notes || '';
   document.getElementById('fuel-image-data').value = '';
   document.getElementById('fuel-photo-id').value = log.photoId || '';
   const linkedRide = rideForFuelLog(log);

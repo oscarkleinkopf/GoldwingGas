@@ -158,6 +158,26 @@ describe('year summary card helpers', () => {
     assert.equal(named.bikeName, 'GL-1000');
   });
 
+  it('does not treat a maintenance-only year as a fuel PNG card', async () => {
+    const maintOnly = summaryApi.computeYearSummary({
+      fuelLogs: [],
+      maintLogs: [{ id: 'm-only', date: '2026-04-12', cost: 35000 }],
+      rides: []
+    }, 2026);
+    assert.equal(maintOnly.hasData, true);
+    assert.equal(maintOnly.fillups, 0);
+    assert.equal(card.canRenderYearSummaryCard(maintOnly), false);
+    const view = card.buildYearSummaryCardViewModel(maintOnly, { lang: 'es', generatedDate: '2026-12-22' });
+    assert.equal(view.litersValue, '—');
+    assert.equal(view.costValue, '—');
+    assert.equal(view.kmValue, '—');
+    assert.equal(view.fillupsText, 'Sin cargas');
+    await assert.rejects(
+      () => card.renderYearSummaryCard(maintOnly, { canvas: createMockCanvas(), skipFontWait: true, lang: 'es' }),
+      /fuel records/
+    );
+  });
+
   it('does not invent seed figures when the annual summary has no real data', () => {
     const empty = summaryApi.computeYearSummary({
       isDemo: true,
@@ -226,7 +246,7 @@ describe('year summary card wiring', () => {
     const summaryAt = indexHtml.indexOf('js/year-summary.js');
     const appAt = indexHtml.indexOf('app.js');
     assert.ok(summaryAt >= 0 && cardAt > summaryAt && appAt > cardAt);
-    assert.match(swSrc, /goldwinggas-v17/);
+    assert.match(swSrc, /goldwinggas-v18/);
     assert.match(swSrc, /\.\/js\/year-summary-card\.js/);
   });
 

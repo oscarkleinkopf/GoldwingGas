@@ -238,11 +238,12 @@ describe('sw.js precache covers local index.html assets', () => {
 
   it('bumps CACHE_VERSION so installed PWAs recache the new shell', () => {
     const version = cacheVersionFromSw(swSrc);
-    assert.equal(version, 'goldwinggas-v17');
+    assert.equal(version, 'goldwinggas-v18');
     assert.match(version, /^goldwinggas-v\d+$/);
     assert.notEqual(version, 'goldwinggas-v9');
     assert.notEqual(version, 'goldwinggas-v10');
     assert.notEqual(version, 'goldwinggas-v16');
+    assert.notEqual(version, 'goldwinggas-v17');
   });
 
   it('stores third-party CDN assets in a dedicated cache, not the app shell', () => {

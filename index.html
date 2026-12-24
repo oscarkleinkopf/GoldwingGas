@@ -443,6 +443,7 @@
                 <option value="Turismo">Turismo</option>
                 <option value="Ciudad">Ciudad</option>
                 <option value="Autopista">Autopista</option>
+                <option value="Deportivo">Deportivo</option>
               </select>
               <button type="button" class="btn btn-neutral btn-sm" id="btn-fuel-filter-clear">Limpiar</button>
             </div>
@@ -794,7 +795,7 @@
               
               <div class="form-group">
                 <label for="settings-currency" data-i18n="settings.currency">Símbolo de Moneda</label>
-                <input type="text" id="settings-currency" class="form-control" value="$" max="3">
+                <input type="text" id="settings-currency" class="form-control" value="$" maxlength="3" autocomplete="off">
               </div>
               
               <button type="submit" class="btn btn-primary" data-i18n="settings.save">Guardar Configuración</button>
@@ -1011,9 +1012,13 @@
               </select>
             </div>
             <div class="form-group col-6">
-              <label for="fuel-station">Bencinera / Notas</label>
-              <input type="text" id="fuel-station" class="form-control" placeholder="Ej: Copec / Shell">
+              <label for="fuel-station">Bencinera</label>
+              <input type="text" id="fuel-station" class="form-control" placeholder="Ej: Copec / Shell" maxlength="80">
             </div>
+          </div>
+          <div class="form-group">
+            <label for="fuel-notes">Notas</label>
+            <textarea id="fuel-notes" class="form-control" rows="3" maxlength="240" placeholder="Opcional: ruta, octanaje u observaciones"></textarea>
           </div>
           <div class="form-group">
             <label for="fuel-ride-id">Viaje Beeline (GPX)</label>
@@ -1208,7 +1213,7 @@
     </div>
   </div>
   
-  <div id="app-toast" class="app-toast" hidden role="status" aria-live="polite"></div>
+  <div id="app-toast" class="app-toast" hidden role="status" aria-live="polite" aria-atomic="true"></div>
 
   <!-- JS -->
   <script src="js/sanitize.js"></script>
