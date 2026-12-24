@@ -134,7 +134,7 @@ Export descarga el `state` **más** las fotos:
 }
 ```
 
-Import exige al menos `fuelLogs`, `maintLogs` y `settings`. Restaura `photos` a IndexedDB. Los JSON antiguos con `image` embebido en cada log también se migran.
+Import exige un objeto plano con `fuelLogs` y `maintLogs` como arrays y `settings` como objeto. Si `rides`, `shelterChecks` o `photos` vienen presentes, deben tener la forma esperada (array / objeto). Cada registro se valida **antes** de reemplazar `state`: objeto plano, fecha civil real (`YYYY-MM-DD`), odómetro finito `>= 0`, litros de bencina `> 0`, costo finito `>= 0`. Campos opcionales de versiones anteriores pueden faltar. Las claves `__proto__`, `constructor` y `prototype` se eliminan al copiar. Un JSON malformado (`null`, primitivo, `fuelLogs: "not-an-array"`, `date: "2026-02-30"`, `odometer: -5`, litros/costo no finitos) se rechaza y el historial actual queda intacto. Restaura `photos` a IndexedDB. Los JSON antiguos con `image` embebido en cada log también se migran.
 
 Aviso de respaldo: si nunca se exportó o pasaron **14 días**, el tablero muestra un banner (se puede posponer en la sesión).
 
@@ -153,7 +153,7 @@ Detección automática: tab → `;` → `,` (si hay ambos `,` y `;`, gana `;`).
 
 Los campos pueden ir entre comillas (`"Copec, Ruta 5"`); una comilla dentro del campo se escapa como `""`.
 
-Números: se acepta el formato chileno de miles (`45.150` → `45150`, `$16.500` → `16500`) y decimales con coma o punto (`15,2` / `15.2` → `15.2`). En litros, tres decimales sobre una cantidad pequeña (`15.200`) se leen como `15.2`, no como miles. Un odómetro vacío o no numérico se rechaza (`errorCount`); el `0` explícito (`0` / `0 km`) sí se acepta.
+Números: se acepta el formato chileno de miles (`45.150` → `45150`, `$16.500` → `16500`) y decimales con coma o punto (`15,2` / `15.2` → `15.2`). En litros, tres decimales sobre una cantidad pequeña (`15.200`) se leen como `15.2`, no como miles. Un odómetro vacío o no numérico se rechaza (`errorCount`); el `0` explícito (`0` / `0 km`) sí se acepta. También se rechazan `litros <= 0`, `costo <= 0` y `odómetro < 0`.
 
 ### Cabeceras (match flexible, minúsculas)
 
@@ -178,13 +178,17 @@ Requeridos: fecha, kilometraje, litros, costo.
 
 ### Dedupe
 
-Si `odometer > 0` y ya existe ese odómetro en `fuelLogs`, la fila se omite. Varios registros con odómetro `0` están permitidos.
+Si `odometer > 0` y ya existe ese odómetro en una carga **real** (`isSeed` distinto de `true`), la fila se omite. Las filas seed no bloquean un duplicado. Varios registros con odómetro `0` están permitidos.
 
 ## Reglas de cálculo relevantes
 
-- Odómetro mostrado: máximo entre fuel real y maint real. Si solo hay seed, el encabezado queda en `0` y no usa el `initialOdo` de ejemplo. Sin seed, el piso sigue siendo `settings.initialOdo`.
-- Totales y gauges del tablero (`calculateStats`) ignoran `isSeed: true`. Si solo hay seed, quedan vacíos/honestos. Mientras existan filas seed, el `initialOdo` de ejemplo no se usa como base de km, eficiencia, gráfico de estilo ni luces de servicio.
-- Eficiencia de una carga: `(odoActual − odoAnteriorNoCero) / litros` en km/L.
+- Odómetro mostrado: máximo entre fuel real y maint real, usando solo lecturas finitas `>= 0`. Un `odometer` ausente o no numérico no produce `NaN` en el encabezado. Si solo hay seed, el encabezado queda en `0` y no usa el `initialOdo` de ejemplo. Sin seed, el piso sigue siendo `settings.initialOdo`.
+- Totales y gauges del tablero (`calculateStats`) ignoran `isSeed: true`. Si solo hay seed, quedan vacíos/honestos. Mientras existan filas seed, el `initialOdo` de ejemplo no se usa como base de km, eficiencia, gráfico de estilo, luces de servicio ni validación de odómetro al cargar (`statsBaselineOdo()`).
+- El resumen HTML/PDF (`js/report.js`) también excluye filas `isSeed: true` de bencina, mantención, viajes y de los totales.
+- Al editar una fila seed, se guarda `isSeed: false` para que el dato pase a contar como real (incluso tras recargar).
+- `calculateStats` ordena cargas por fecha y, en empate, por odómetro ascendente (`0` / faltante primero).
+- Eficiencia de una carga: `(odoActual − odoAnteriorNoCero) / litrosTotales` en km/L. `litrosTotales` suma los litros de la carga actual **más** los de las cargas intermedias con `odometer === 0`. Ejemplo: `45000` → `0` (10 L) → `45300` (10 L) da `300 / 20 = 15` km/L.
+- El enlace GPX, el dedupe CSV/batch, la referencia de odómetro OCR y el `initialOdo` posterior a un CSV usan solo logs reales.
 - Consumo medio L/100km: `100 / avgKmPerLiter`.
 - Luces de servicio: km desde el último `MaintLog` de ese `type` vs `MAINTENANCE_SCHEDULES[type].interval`.
 - Resumen anual (`js/year-summary.js`): ignora entradas con `isSeed === true`. El año sale de `YYYY-MM-DD` por regex, no de `Date`. Los km de odómetro excluyen lecturas `0` y no se mezclan con km GPX (`state.rides`). Si no hay base suficiente, los km quedan `null` (la UI muestra `—`).

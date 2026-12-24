@@ -136,6 +136,85 @@
     return Number(odometer) === 0;
   }
 
+  function isSeedLog(log) {
+    return !!(log && log.isSeed === true);
+  }
+
+  function odometerSortValue(log) {
+    const n = Number(log && log.odometer);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  /** Chronological order; same calendar day ties break by odometer ascending (0 / missing first). */
+  function compareFuelLogsByDateThenOdo(a, b) {
+    const dateCmp = String((a && a.date) || '').localeCompare(String((b && b.date) || ''));
+    if (dateCmp !== 0) return dateCmp;
+    return odometerSortValue(a) - odometerSortValue(b);
+  }
+
+  function sortFuelLogsChronologically(logs) {
+    return (Array.isArray(logs) ? logs : []).slice().sort(compareFuelLogsByDateThenOdo);
+  }
+
+  /**
+   * km/L between consecutive positive-odometer fill-ups.
+   * Intermediate odometer === 0 fill-ups contribute their liters to the denominator.
+   * Seed rows are skipped. Mutates `efficiency` on each log.
+   */
+  function applyFuelLogEfficiencies(fuelLogs, initialOdo) {
+    const logs = Array.isArray(fuelLogs) ? fuelLogs : [];
+    const initial = parseInt(initialOdo, 10) || 0;
+    let totalEfficiencySum = 0;
+    let efficiencyCounts = 0;
+
+    for (let i = 0; i < logs.length; i++) {
+      const log = logs[i];
+      if (!log) continue;
+      if (isSeedLog(log)) {
+        log.efficiency = null;
+        continue;
+      }
+
+      const currentOdoVal = Number(log.odometer);
+      if (!(currentOdoVal > 0)) {
+        log.efficiency = null;
+        continue;
+      }
+
+      let prevOdo = initial;
+      let intermediateLiters = 0;
+      for (let j = i - 1; j >= 0; j--) {
+        const prev = logs[j];
+        if (!prev || isSeedLog(prev)) continue;
+        const prevOdoVal = Number(prev.odometer);
+        if (prevOdoVal > 0) {
+          prevOdo = prevOdoVal;
+          break;
+        }
+        const extra = parseFloat(prev.liters);
+        if (Number.isFinite(extra) && extra > 0) intermediateLiters += extra;
+      }
+
+      if (prevOdo === 0) {
+        log.efficiency = null;
+        continue;
+      }
+
+      const dist = currentOdoVal - prevOdo;
+      const litersUsed = parseFloat(log.liters) + intermediateLiters;
+      if (dist > 0 && litersUsed > 0) {
+        const eff = dist / litersUsed;
+        log.efficiency = eff;
+        totalEfficiencySum += eff;
+        efficiencyCounts += 1;
+      } else {
+        log.efficiency = null;
+      }
+    }
+
+    return { totalEfficiencySum, efficiencyCounts };
+  }
+
   /** `odometer: 0` is allowed even when initialOdo > 0. */
   function odometerViolatesInitial(odometer, initialOdo) {
     const odo = Number(odometer);
@@ -459,6 +538,10 @@
         errorCount += 1;
         continue;
       }
+      if (odometer < 0 || liters <= 0 || cost <= 0) {
+        errorCount += 1;
+        continue;
+      }
       out.push({
         date: parsedDate,
         odometer,
@@ -474,7 +557,9 @@
 
   function dedupeFuelCsvRows(existingLogs, incomingRows) {
     const existingOdos = new Set(
-      (Array.isArray(existingLogs) ? existingLogs : []).map((l) => parseInt(l.odometer, 10))
+      (Array.isArray(existingLogs) ? existingLogs : [])
+        .filter((l) => l && !isSeedLog(l))
+        .map((l) => parseInt(l.odometer, 10))
     );
     const accepted = [];
     let duplicateCount = 0;
@@ -501,6 +586,11 @@
     toIsoCalendarDate,
     parseExcelDate,
     isZeroOdometer,
+    isSeedLog,
+    odometerSortValue,
+    compareFuelLogsByDateThenOdo,
+    sortFuelLogsChronologically,
+    applyFuelLogEfficiencies,
     odometerViolatesInitial,
     nonNegativeDistance,
     computeTotalDistance,

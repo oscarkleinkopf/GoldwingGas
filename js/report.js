@@ -1,5 +1,9 @@
 /* GoldwingGas — HTML/PDF bitácora summary (local, print-to-PDF) */
 
+function reportRealEntries(list) {
+  return (Array.isArray(list) ? list : []).filter((entry) => entry && entry.isSeed !== true);
+}
+
 function buildReportHtml() {
   const stats = typeof calculateStats === 'function' ? calculateStats() : {};
   const loc = typeof getDateLocale === 'function' ? getDateLocale() : 'es-ES';
@@ -9,7 +13,7 @@ function buildReportHtml() {
     if (!iso) return '—';
     return new Date(iso).toLocaleDateString(loc, { timeZone: 'UTC' });
   };
-  const fuelRows = [...(state.fuelLogs || [])]
+  const fuelRows = reportRealEntries(state.fuelLogs)
     .sort((a, b) => String(b.date).localeCompare(String(a.date)))
     .map((l) => `<tr>
       <td>${fmtDate(l.date)}</td>
@@ -19,7 +23,7 @@ function buildReportHtml() {
       <td>${l.efficiency ? l.efficiency.toFixed(2) + ' km/L' : '—'}</td>
       <td>${escapeHtml(l.station || l.type || '')}</td>
     </tr>`).join('');
-  const maintRows = [...(state.maintLogs || [])]
+  const maintRows = reportRealEntries(state.maintLogs)
     .sort((a, b) => String(b.date).localeCompare(String(a.date)))
     .map((l) => `<tr>
       <td>${fmtDate(l.date)}</td>
@@ -28,7 +32,7 @@ function buildReportHtml() {
       <td>${l.cost ? currency + Number(l.cost).toLocaleString() : '—'}</td>
       <td>${escapeHtml(l.notes || '')}</td>
     </tr>`).join('');
-  const rideRows = [...(state.rides || [])]
+  const rideRows = reportRealEntries(state.rides)
     .sort((a, b) => String(b.date).localeCompare(String(a.date)))
     .map((r) => `<tr>
       <td>${fmtDate(r.date)}</td>
