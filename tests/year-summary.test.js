@@ -226,6 +226,18 @@ describe('computeYearSummary GPX and maintenance', () => {
     assert.notEqual(result.odometerKm, result.odometerKm + result.gpxKm);
   });
 
+  it('marks a maintenance-only year as having data but not as a fuel PNG card', () => {
+    const result = summary.computeYearSummary(emptyState({
+      maintLogs: [{ id: 'm-only', date: '2026-04-12', cost: 35000, type: 'Cambio de Aceite y Filtro' }]
+    }), 2026);
+    assert.equal(result.hasData, true);
+    assert.equal(result.fillups, 0);
+    assert.equal(result.maintenanceCount, 1);
+    assert.equal(result.totalLiters, 0);
+    assert.equal(result.totalCost, 0);
+    assert.equal(summary.canExportYearSummaryCard(result), false);
+  });
+
   it('keeps maintenance spend out of fuel totalCost', () => {
     const result = summary.computeYearSummary(emptyState({
       fuelLogs: [fuel({ liters: 10, cost: 12000, odometer: 41000 })],

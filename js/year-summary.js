@@ -210,11 +210,18 @@
     };
   }
 
+  function canExportYearSummaryCard(summary) {
+    const src = summary && typeof summary === 'object' ? summary : {};
+    const fillups = Number(src.fillups);
+    return src.hasData === true && Number.isFinite(fillups) && fillups > 0;
+  }
+
   return {
     extractIsoYear,
     localCalendarYear,
     getAvailableSummaryYears,
     computeYearSummary,
-    emptyYearSummary
+    emptyYearSummary,
+    canExportYearSummaryCard
   };
 });

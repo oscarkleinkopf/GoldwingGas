@@ -58,6 +58,10 @@ body {
   border-color: var(--accent-green);
 }
 
+.app-toast.is-info {
+  border-color: var(--accent-gold);
+}
+
 .app-toast[hidden] {
   display: none;
 }
@@ -849,6 +853,9 @@ body {
 .tag-badge.ciudad { background-color: rgba(255, 179, 0, 0.15); color: var(--accent-gold); }
 .tag-badge.autopista { background-color: rgba(23, 191, 99, 0.15); color: var(--accent-green); }
 .tag-badge.deportivo { background-color: rgba(224, 36, 94, 0.15); color: var(--accent-red); }
+.tag-badge.green { background-color: rgba(23, 191, 99, 0.15); color: var(--accent-green); }
+.tag-badge.yellow { background-color: rgba(255, 179, 0, 0.15); color: var(--accent-gold); }
+.tag-badge.red { background-color: rgba(224, 36, 94, 0.15); color: var(--accent-red); }
 
 .btn-icon {
   background: none;
@@ -963,8 +970,10 @@ body {
   transition: width 0.5s ease;
 }
 
-.maint-bar.warning { background-color: var(--accent-gold); }
-.maint-bar.danger { background-color: var(--accent-red); }
+.maint-bar.warning,
+.maint-bar.yellow { background-color: var(--accent-gold); }
+.maint-bar.danger,
+.maint-bar.red { background-color: var(--accent-red); }
 
 .maint-sched-footer {
   display: flex;

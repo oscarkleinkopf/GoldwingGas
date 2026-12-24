@@ -184,7 +184,9 @@
       costValue: fillups > 0 ? formatCost(src.totalCost, currency, locale) : '—',
       kmLabel: copy.km,
       kmValue: formatKm(src.odometerKm, locale),
-      fillupsText: fillups === 1 ? copy.fillupsOne : copy.fillups(fillups),
+      fillupsText: fillups > 0
+        ? (fillups === 1 ? copy.fillupsOne : copy.fillups(fillups))
+        : (lang === 'en' ? 'No fill-ups' : 'Sin cargas'),
       avgPriceText: avgPriceText,
       gpxText: gpxText,
       generatedDate: generatedDate,
@@ -491,8 +493,17 @@
     throw new Error('Canvas unavailable');
   }
 
+  function canRenderYearSummaryCard(summary) {
+    const src = summary && typeof summary === 'object' ? summary : {};
+    const fillups = Number(src.fillups);
+    return src.hasData === true && Number.isFinite(fillups) && fillups > 0;
+  }
+
   async function renderYearSummaryCard(summary, options) {
     const opts = options && typeof options === 'object' ? options : {};
+    if (!canRenderYearSummaryCard(summary)) {
+      throw new Error('Year summary card requires fuel records');
+    }
     const view = buildYearSummaryCardViewModel(summary, opts);
     if (!opts.skipFontWait) {
       await waitForFonts(opts.fontTimeoutMs);
@@ -529,6 +540,7 @@
     resolveBikeName: resolveBikeName,
     layoutYearSummaryCardStrip: layoutYearSummaryCardStrip,
     waitForFonts: waitForFonts,
+    canRenderYearSummaryCard: canRenderYearSummaryCard,
     renderYearSummaryCard: renderYearSummaryCard
   };
 });

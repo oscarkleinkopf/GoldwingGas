@@ -186,7 +186,7 @@ describe('offline Chart and Tesseract guards', () => {
 
 describe('service worker update is user-initiated', () => {
   it('does not skipWaiting on install and reloads only after Actualizar', () => {
-    assert.match(swSrc, /const CACHE_VERSION = 'goldwinggas-v17'/);
+    assert.match(swSrc, /const CACHE_VERSION = 'goldwinggas-v18'/);
     assert.match(swSrc, /event\.data\.type === 'SKIP_WAITING'/);
     const install = sliceBetween(swSrc, "self.addEventListener('install'", "self.addEventListener('activate'");
     assert.equal(install.includes('skipWaiting'), false);

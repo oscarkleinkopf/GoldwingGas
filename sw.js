@@ -1,5 +1,5 @@
 /* GoldwingGas — service worker (shell cache for offline / installable PWA) */
-const CACHE_VERSION = 'goldwinggas-v17';
+const CACHE_VERSION = 'goldwinggas-v18';
 const CDN_CACHE = 'goldwinggas-cdn-v1';
 const SHARE_INBOX = 'goldwinggas-share-inbox';
 const KEEP_CACHES = [CACHE_VERSION, CDN_CACHE, SHARE_INBOX];
