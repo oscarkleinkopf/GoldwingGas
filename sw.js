@@ -3,6 +3,13 @@ const CACHE_VERSION = 'goldwinggas-v17';
 const CDN_CACHE = 'goldwinggas-cdn-v1';
 const SHARE_INBOX = 'goldwinggas-share-inbox';
 const KEEP_CACHES = [CACHE_VERSION, CDN_CACHE, SHARE_INBOX];
+const CDN_HOSTS = [
+  'cdn.jsdelivr.net',
+  'fonts.googleapis.com',
+  'fonts.gstatic.com',
+  'cdnjs.cloudflare.com',
+  'tessdata.projectnaptha.com'
+];
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -83,8 +90,14 @@ function canCacheCdnResponse(res) {
   return !!(res && res.ok && res.type !== 'opaque' && res.type !== 'opaqueredirect' && res.type !== 'error');
 }
 
+function isAllowlistedCdnUrl(url) {
+  return !!(url && url.protocol === 'https:' && CDN_HOSTS.includes(url.hostname));
+}
+
 async function putCdnCache(request, response) {
   try {
+    const url = new URL(typeof request === 'string' ? request : request.url);
+    if (!isAllowlistedCdnUrl(url)) return;
     const cache = await caches.open(CDN_CACHE);
     await cache.put(request, response);
   } catch (err) {
@@ -103,6 +116,10 @@ async function matchCdnCache(request) {
 
 async function handleCdnFetch(request) {
   try {
+    const url = new URL(request.url);
+    if (!isAllowlistedCdnUrl(url)) {
+      return fetch(request);
+    }
     const cached = await matchCdnCache(request);
     const networkPromise = fetch(request).then((res) => {
       if (canCacheCdnResponse(res)) {
@@ -158,6 +175,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // CDNs (Chart.js, Tesseract, fonts, FA): stale-while-revalidate in a dedicated cache.
+  // Only allowlisted HTTPS CDN hosts enter the dedicated CDN cache.
+  if (!isAllowlistedCdnUrl(url)) return;
   event.respondWith(handleCdnFetch(req));
 });

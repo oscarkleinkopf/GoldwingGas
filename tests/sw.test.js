@@ -415,6 +415,43 @@ describe('sw.js SKIP_WAITING and CDN isolation', () => {
     assert.equal(await response.text(), 'cached-tesseract');
   });
 
+  it('does not cache a cross-origin 200 GET from a host outside the CDN allowlist', async () => {
+    const evilUrl = 'https://evil.example/payload.js';
+    const allowedUrl = 'https://fonts.gstatic.com/s/montserrat/v31/font.woff2';
+    const harness = loadServiceWorker({
+      fetch: async (req) => new Response(`ok:${typeof req === 'string' ? req : req.url}`, { status: 200 })
+    });
+    await dispatchExtendable(harness.listeners.install);
+
+    let intercepted = false;
+    harness.listeners.fetch({
+      request: new Request(evilUrl),
+      respondWith() {
+        intercepted = true;
+      }
+    });
+    assert.equal(intercepted, false, 'non-allowlisted cross-origin GET must not be intercepted');
+
+    const keys = await harness.storage.caches.keys();
+    for (const name of keys) {
+      const cache = await harness.storage.caches.open(name);
+      assert.equal(await cache.match(evilUrl), undefined, `${evilUrl} was stored in ${name}`);
+    }
+
+    const allowed = await dispatchFetch(harness.listeners.fetch, new Request(allowedUrl));
+    assert.equal(await allowed.text(), `ok:${allowedUrl}`);
+    const cdn = await harness.storage.caches.open(cdnCacheFromSw(swSrc));
+    const cachedAllowed = await cdn.match(allowedUrl);
+    assert.ok(cachedAllowed, 'allowlisted CDN host was not stored in goldwinggas-cdn-v1');
+    assert.equal(await cachedAllowed.text(), `ok:${allowedUrl}`);
+    assert.match(swSrc, /cdn\.jsdelivr\.net/);
+    assert.match(swSrc, /fonts\.googleapis\.com/);
+    assert.match(swSrc, /fonts\.gstatic\.com/);
+    assert.match(swSrc, /cdnjs\.cloudflare\.com/);
+    assert.match(swSrc, /tessdata\.projectnaptha\.com/);
+    assert.match(swSrc, /isAllowlistedCdnUrl/);
+  });
+
   it('returns a safe error response when a CDN fetch fails and nothing is cached', async () => {
     const harness = loadServiceWorker({
       fetch: async () => {
