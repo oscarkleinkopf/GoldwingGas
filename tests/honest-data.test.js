@@ -57,6 +57,18 @@ describe('batch OCR zero-fabricated defaults', () => {
     assert.equal(honest.isBatchFuelLogReady(log), true);
   });
 
+  it('rejects OCR dates that are not real calendar days', () => {
+    assert.equal(honest.honestOcrDate('2026-02-30'), '');
+    assert.equal(honest.honestOcrDate('2026-02-29'), '');
+    assert.equal(honest.honestOcrDate('2026-04-31'), '');
+    assert.equal(honest.honestOcrDate('2026-13-01'), '');
+    assert.equal(honest.honestOcrDate('2024-02-29'), '2024-02-29');
+    assert.equal(honest.honestOcrDate('2026-12-23'), '2026-12-23');
+    const unread = honest.buildHonestBatchFuelLog({ date: '2026-02-30', odometer: 45150, liters: 15.2, cost: 16500 });
+    assert.equal(unread.date, '');
+    assert.equal(honest.isBatchFuelLogReady(unread), false);
+  });
+
   it('preview text marks missing fields and never prints invented 15 L / Hoy / Gasolinera', () => {
     const preview = honest.formatBatchFuelPreview({
       date: '',

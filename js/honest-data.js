@@ -15,10 +15,35 @@
     return value === null || value === undefined || value === '';
   }
 
+  function dateCsvApi() {
+    if (typeof GoldwingDateCsv !== 'undefined' && GoldwingDateCsv) return GoldwingDateCsv;
+    if (typeof require === 'function') {
+      try {
+        return require('./date-csv-utils.js');
+      } catch (err) { /* optional in isolated loads */ }
+    }
+    return null;
+  }
+
+  function isRealCalendarIsoDate(value) {
+    if (typeof value !== 'string') return false;
+    const trimmed = value.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
+    const api = dateCsvApi();
+    if (api && typeof api.isValidCalendarDate === 'function') {
+      return api.isValidCalendarDate(trimmed);
+    }
+    const year = Number(trimmed.slice(0, 4));
+    const month = Number(trimmed.slice(5, 7));
+    const day = Number(trimmed.slice(8, 10));
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    return dt.getUTCFullYear() === year && (dt.getUTCMonth() + 1) === month && dt.getUTCDate() === day;
+  }
+
   function honestOcrDate(value) {
     if (typeof value !== 'string') return '';
     const trimmed = value.trim();
-    return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : '';
+    return isRealCalendarIsoDate(trimmed) ? trimmed : '';
   }
 
   function honestOcrOdometer(value) {
@@ -315,6 +340,57 @@
     return (Array.isArray(logs) ? logs : []).map((log) => ({ ...log, isSeed: true }));
   }
 
+  function batchDraftPhotoId(item) {
+    if (!item || !item.log) return '';
+    return item.log.photoId || item.log.id || '';
+  }
+
+  function discardPendingBatchItem(pending, id) {
+    const list = Array.isArray(pending) ? pending : [];
+    let discarded = null;
+    const next = [];
+    list.forEach((item) => {
+      if (!discarded && item && item.log && item.log.id === id) {
+        discarded = item;
+        return;
+      }
+      next.push(item);
+    });
+    return { pending: next, discarded, photoId: discarded ? batchDraftPhotoId(discarded) : '' };
+  }
+
+  function discardAllPendingBatchItems(pending) {
+    const list = Array.isArray(pending) ? pending : [];
+    return {
+      pending: [],
+      discarded: list.slice(),
+      photoIds: list.map(batchDraftPhotoId).filter(Boolean)
+    };
+  }
+
+  function isFuelLogDuplicate(existingLogs, log) {
+    const odo = Number(log && log.odometer);
+    if (!(odo > 0)) return false;
+    return (Array.isArray(existingLogs) ? existingLogs : []).some((entry) => (
+      entry && Number(entry.odometer) === odo
+    ));
+  }
+
+  function isMaintLogDuplicate(existingLogs, log) {
+    if (!log) return false;
+    const date = honestOcrDate(log.date);
+    const type = honestOcrMaintType(log.type);
+    const rawOdo = log.odometer;
+    const odo = (rawOdo === 0 || rawOdo === '0') ? 0 : honestOcrOdometer(rawOdo);
+    if (!date || !type || odo === null) return false;
+    return (Array.isArray(existingLogs) ? existingLogs : []).some((entry) => {
+      if (!entry) return false;
+      return honestOcrDate(entry.date) === date
+        && honestOcrMaintType(entry.type) === type
+        && Number(entry.odometer) === Number(odo);
+    });
+  }
+
   return {
     STATE_KEY,
     CORRUPTED_BACKUP_KEY,
@@ -344,6 +420,12 @@
     recoverCorruptedStorage,
     isSeedLogId,
     applyIsSeedFallback,
-    markSeedEntries
+    markSeedEntries,
+    isRealCalendarIsoDate,
+    batchDraftPhotoId,
+    discardPendingBatchItem,
+    discardAllPendingBatchItems,
+    isFuelLogDuplicate,
+    isMaintLogDuplicate
   };
 });

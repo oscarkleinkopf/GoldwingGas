@@ -226,7 +226,7 @@ describe('year summary card wiring', () => {
     const summaryAt = indexHtml.indexOf('js/year-summary.js');
     const appAt = indexHtml.indexOf('app.js');
     assert.ok(summaryAt >= 0 && cardAt > summaryAt && appAt > cardAt);
-    assert.match(swSrc, /goldwinggas-v13/);
+    assert.match(swSrc, /goldwinggas-v14/);
     assert.match(swSrc, /\.\/js\/year-summary-card\.js/);
   });
 

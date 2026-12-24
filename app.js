@@ -2514,6 +2514,41 @@ function tesseractRecognizeOptions(logger) {
   return Object.assign({}, TESSERACT_CDN_OPTIONS, logger ? { logger } : {});
 }
 
+async function ocrReadyImage(dataUrl) {
+  if (typeof preprocessReceiptImage !== 'function') return dataUrl;
+  try {
+    const processed = await preprocessReceiptImage(dataUrl);
+    return processed || dataUrl;
+  } catch (err) {
+    console.warn('OCR preprocess fallback', err);
+    return dataUrl;
+  }
+}
+
+function highestKnownOdometer() {
+  if (state.fuelLogs.length > 0) {
+    return Math.max(...state.fuelLogs.map((l) => Number(l.odometer) || 0));
+  }
+  return parseInt(state.settings.initialOdo, 10) || 0;
+}
+
+function parseHonestOcrDate(normalizedText) {
+  if (typeof extractOcrDate === 'function') return extractOcrDate(normalizedText) || '';
+  const api = dateCsvApi();
+  const dateMatch = String(normalizedText || '').match(/\b(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})\b/);
+  if (!dateMatch || !api || typeof api.toIsoCalendarDate !== 'function') return '';
+  let year = dateMatch[3];
+  if (year.length === 2) year = '20' + year;
+  return api.toIsoCalendarDate(year, dateMatch[2], dateMatch[1]) || '';
+}
+
+function parseHonestOcrOdometer(normalizedText, nearbyWindow) {
+  if (typeof extractOcrOdometer === 'function') {
+    return extractOcrOdometer(normalizedText, highestKnownOdometer(), nearbyWindow);
+  }
+  return null;
+}
+
 // Convert uploaded file to base64 & run Tesseract.js OCR engine
 function handleOcrImage(file) {
   const reader = new FileReader();
@@ -2585,21 +2620,8 @@ function parseOcrResults(text) {
   let detectedOdo = 0;
   let detectedPrice = 0;
   
-  // 1. EXTRACT DATE
-  // Formats supported: DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, DD/MM/YY
-  const dateRegex = /\b(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})\b/;
-  const dateMatch = normalizedText.match(dateRegex);
-  if (dateMatch) {
-    let day = dateMatch[1];
-    let month = dateMatch[2];
-    let year = dateMatch[3];
-    
-    if (day.length === 1) day = '0' + day;
-    if (month.length === 1) month = '0' + month;
-    if (year.length === 2) year = '20' + year; // Convert 26 to 2026
-    
-    detectedDate = `${year}-${month}-${day}`;
-  }
+  // 1. EXTRACT DATE — only real calendar days
+  detectedDate = parseHonestOcrDate(normalizedText);
   
   // 2. EXTRACT LITERS
   if (typeof extractOcrLiters === 'function') {
@@ -2613,33 +2635,8 @@ function parseOcrResults(text) {
     }
   }
   
-  // 3. EXTRACT ODOMETER
-  // Looking for 5-6 digit integers (GL-1000 has 5-digit mechanical odo with tenths digit, or users might have 6-digit readout)
-  // Let's filter numbers of 5 to 6 digits, avoiding common dates like 2026 or postcodes.
-  // Especially numbers near key terms: "KM", "KMS", "ODOMETRO", "ODO", "KILOMETRAJE", "TOTAL"
-  const odoKeywords = ['KM', 'KMS', 'ODOMETRO', 'ODO', 'KILOMETRAJE', 'TOTAL', 'CUENTAKILOMETROS', 'KILOMETROS'];
-  const integerRegex = /\b(\d{5,6})\b/g;
-  const odoMatches = [...normalizedText.matchAll(integerRegex)];
-  
-  let bestOdoCandidate = 0;
-  let highestOdoInState = state.fuelLogs.length > 0 ? Math.max(...state.fuelLogs.map(l => l.odometer)) : parseInt(state.settings.initialOdo);
-  
-  // Check candidates
-  for (const match of odoMatches) {
-    const val = parseInt(match[1]);
-    
-    // Odometer must be greater or equal to our highest logged odometer
-    if (val >= highestOdoInState && val < highestOdoInState + 2000) {
-      bestOdoCandidate = val;
-      break;
-    }
-  }
-  
-  // If no candidate matches, look for numbers of 5 digits in the text
-  if (bestOdoCandidate === 0 && odoMatches.length > 0) {
-    bestOdoCandidate = parseInt(odoMatches[0][1]);
-  }
-  detectedOdo = bestOdoCandidate;
+  // 3. EXTRACT ODOMETER — labeled km/odo or a reading near the last known value
+  detectedOdo = parseHonestOcrOdometer(normalizedText, 2000);
   
   // 4. EXTRACT PRICE
   if (typeof extractOcrPrice === 'function') {
@@ -2689,11 +2686,12 @@ function parseOcrResults(text) {
 // Convert uploaded file to base64 & run Tesseract.js OCR for maintenance notes
 function handleMaintOcrImage(file) {
   const reader = new FileReader();
-  reader.onload = function(e) {
-    const base64Data = e.target.result;
+  reader.onload = async function(e) {
+    const originalData = e.target.result;
+    const base64Data = await ocrReadyImage(originalData);
     
-    // Save image to hidden form input
-    document.getElementById('maint-image-data').value = base64Data;
+    // Save original (color) image to hidden form input
+    document.getElementById('maint-image-data').value = originalData;
     
     // Render UI loading/scanning animations
     const previewContainer = document.getElementById('ocr-maint-preview-container');
@@ -2703,7 +2701,7 @@ function handleMaintOcrImage(file) {
     const alertResult = document.getElementById('ocr-maint-results-alert');
     
     previewContainer.style.display = 'block';
-    previewImg.src = base64Data;
+    previewImg.src = originalData;
     laser.style.display = 'block';
     statusOverlay.style.display = 'flex';
     statusOverlay.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Cargando Tesseract OCR...`;
@@ -2752,58 +2750,16 @@ function parseMaintOcrResults(text) {
   let detectedOdo = 0;
   let detectedPrice = 0;
   
-  // 1. EXTRACT DATE
-  const dateRegex = /\b(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})\b/;
-  const dateMatch = normalizedText.match(dateRegex);
-  if (dateMatch) {
-    let day = dateMatch[1];
-    let month = dateMatch[2];
-    let year = dateMatch[3];
-    
-    if (day.length === 1) day = '0' + day;
-    if (month.length === 1) month = '0' + month;
-    if (year.length === 2) year = '20' + year;
-    
-    detectedDate = `${year}-${month}-${day}`;
-  }
+  // 1. EXTRACT DATE — only real calendar days
+  detectedDate = parseHonestOcrDate(normalizedText);
   
-  // 2. EXTRACT ODOMETER
-  const odoKeywords = ['KM', 'KMS', 'ODOMETRO', 'ODO', 'KILOMETRAJE', 'TOTAL', 'CUENTAKILOMETROS', 'KILOMETROS'];
-  const integerRegex = /\b(\d{5,6})\b/g;
-  const odoMatches = [...normalizedText.matchAll(integerRegex)];
+  // 2. EXTRACT ODOMETER — labeled km/odo or a reading near the last known value
+  detectedOdo = parseHonestOcrOdometer(normalizedText, 5000);
   
-  let bestOdoCandidate = 0;
-  let highestOdoInState = state.fuelLogs.length > 0 ? Math.max(...state.fuelLogs.map(l => l.odometer)) : parseInt(state.settings.initialOdo);
-  
-  for (const match of odoMatches) {
-    const val = parseInt(match[1]);
-    if (val >= highestOdoInState && val < highestOdoInState + 5000) {
-      bestOdoCandidate = val;
-      break;
-    }
-  }
-  
-  if (bestOdoCandidate === 0 && odoMatches.length > 0) {
-    bestOdoCandidate = parseInt(odoMatches[0][1]);
-  }
-  detectedOdo = bestOdoCandidate;
-  
-  // 3. EXTRACT PRICE
-  const priceRegex = /(?:TOTAL|PAGO|NETO|\$|PESOS|VALOR|COSTO)\s*[:\.]?\s*(\d{3,6})\b/;
-  const priceMatch = normalizedText.match(priceRegex);
-  if (priceMatch) {
-    detectedPrice = parseInt(priceMatch[1]);
-  } else {
-    const intRegex = /\b(\d{4,6})\b/g;
-    const intMatches = [...normalizedText.matchAll(intRegex)];
-    for (const match of intMatches) {
-      const val = parseInt(match[1]);
-      if (val >= 2000 && val <= 150000 && val !== detectedOdo) {
-        detectedPrice = val;
-        break;
-      }
-    }
-  }
+  // 3. EXTRACT PRICE — only when a currency symbol or price/total label is present
+  detectedPrice = typeof extractOcrMaintCost === 'function'
+    ? extractOcrMaintCost(normalizedText)
+    : (typeof extractOcrPrice === 'function' ? extractOcrPrice(normalizedText) : 0);
   
   // Populate form fields
   let alertContent = [];
@@ -2964,12 +2920,18 @@ function initBatchImporter() {
       alert("¡Importación masiva completada y guardada con éxito!");
     });
   }
+
+  const discardAllBtn = document.getElementById('btn-discard-batch-pending');
+  if (discardAllBtn) {
+    discardAllBtn.addEventListener('click', async () => {
+      await discardAllPendingBatchReviews();
+    });
+  }
   
   if (closeBtn) {
-    closeBtn.addEventListener('click', () => {
+    closeBtn.addEventListener('click', async () => {
       if (pendingBatchFuelReviews.length > 0 || pendingBatchMaintReviews.length > 0) {
-        notifyUser(typeof t === 'function' ? t('batch.pendingReview') : 'Hay boletas con campos faltantes. Complétalas o pulsa Finalizar y Guardar después de revisarlas.', 'error');
-        return;
+        await discardAllPendingBatchReviews();
       }
       document.getElementById('modal-batch-process').classList.remove('open');
     });
@@ -3047,7 +3009,8 @@ async function processBatchFiles(files) {
         }
       } else if (file.type.startsWith('image/')) {
         // Handle Image OCR
-        const base64 = await readFileAsDataURL(file);
+        const originalImage = await readFileAsDataURL(file);
+        const base64 = await ocrReadyImage(originalImage);
         
         statusDiv.innerHTML = `<strong>${escapeHtml(file.name)}</strong>: <span class="text-muted"><i class="fa-solid fa-circle-notch fa-spin"></i> Ejecutando OCR local...</span>`;
         
@@ -3077,7 +3040,7 @@ async function processBatchFiles(files) {
               photoId: '',
               image: ''
             };
-          await attachPhotoToLog(maintLog, base64);
+          await attachPhotoToLog(maintLog, originalImage);
           const preview = api ? api.formatBatchMaintPreview(maintLog) : { text: '', incomplete: true };
           const previewType = maintLog.type ? escapeHtml(maintLog.type) : 'Sin servicio';
           const previewDate = maintLog.date ? formatDateString(maintLog.date) : 'Sin fecha';
@@ -3104,7 +3067,7 @@ async function processBatchFiles(files) {
           
           // Check if odometer duplicate exists
           const existingOdos = new Set(state.fuelLogs.map(l => parseInt(l.odometer)));
-          if (parsed.odometer && existingOdos.has(parsed.odometer)) {
+          if (parsed.odometer > 0 && existingOdos.has(parsed.odometer)) {
             statusDiv.style.borderLeftColor = 'var(--accent-gold)';
             statusDiv.innerHTML = `<strong>${escapeHtml(file.name)}</strong>: <span style="color: var(--accent-gold);">Omitido.</span> Boleta de bencina duplicada en odómetro (${parsed.odometer.toLocaleString()} km).`;
           } else {
@@ -3126,7 +3089,7 @@ async function processBatchFiles(files) {
                 photoId: '',
                 image: ''
               };
-            await attachPhotoToLog(fuelLog, base64);
+            await attachPhotoToLog(fuelLog, originalImage);
             const preview = api ? api.formatBatchFuelPreview(fuelLog) : { text: '', incomplete: true };
             const previewDate = fuelLog.date ? formatDateString(fuelLog.date) : 'Sin fecha';
             const previewLiters = fuelLog.liters ? `${fuelLog.liters} L` : 'Sin litros';
@@ -3169,8 +3132,9 @@ async function processBatchFiles(files) {
   }
   
   countLabel.textContent = `Proceso finalizado. ${successCount} exitosos de ${total} archivos.`;
-  finishFooter.style.display = 'block';
+  finishFooter.style.display = 'flex';
   closeBtn.style.display = 'block';
+  refreshBatchPendingFooter();
 }
 
 function renderBatchFuelReviewCard(statusDiv, log, fileName, preview) {
@@ -3215,10 +3179,20 @@ function renderBatchFuelReviewCard(statusDiv, log, fileName, preview) {
     grid.appendChild(wrap);
   });
 
+  const discardBtn = document.createElement('button');
+  discardBtn.type = 'button';
+  discardBtn.className = 'btn btn-danger batch-review-discard';
+  discardBtn.dataset.discardFuelId = log.id;
+  discardBtn.textContent = typeof t === 'function' ? t('batch.discard') : 'Descartar';
+  discardBtn.addEventListener('click', () => {
+    discardPendingBatchFuelReview(log.id);
+  });
+
   statusDiv.appendChild(title);
   statusDiv.appendChild(summary);
   statusDiv.appendChild(hint);
   statusDiv.appendChild(grid);
+  statusDiv.appendChild(discardBtn);
 }
 
 function syncPendingBatchFuelReviewsFromDom() {
@@ -3263,9 +3237,25 @@ function commitPendingBatchFuelReviews() {
     notifyUser(typeof t === 'function' ? t('batch.missingFields') : 'Completa fecha, odómetro, litros y costo de cada boleta antes de guardar. No se inventan valores.', 'error');
     return false;
   }
+  const remaining = [];
+  const accepted = [];
+  let duplicateCount = 0;
   pendingBatchFuelReviews.forEach((item) => {
-    state.fuelLogs.push(item.log);
+    const duplicate = (api && api.isFuelLogDuplicate(state.fuelLogs.concat(accepted), item.log));
+    if (duplicate) {
+      remaining.push(item);
+      duplicateCount += 1;
+      return;
+    }
+    accepted.push(item.log);
   });
+  if (duplicateCount) {
+    pendingBatchFuelReviews = remaining;
+    accepted.forEach((log) => state.fuelLogs.push(log));
+    notifyUser(typeof t === 'function' ? t('batch.duplicateFuel') : 'Esa carga ya existe con el mismo odómetro. Corrige el borrador o descártalo.', 'error');
+    return false;
+  }
+  accepted.forEach((log) => state.fuelLogs.push(log));
   pendingBatchFuelReviews = [];
   return true;
 }
@@ -3310,10 +3300,20 @@ function renderBatchMaintReviewCard(statusDiv, log, fileName, preview) {
     grid.appendChild(wrap);
   });
 
+  const discardBtn = document.createElement('button');
+  discardBtn.type = 'button';
+  discardBtn.className = 'btn btn-danger batch-review-discard';
+  discardBtn.dataset.discardMaintId = log.id;
+  discardBtn.textContent = typeof t === 'function' ? t('batch.discard') : 'Descartar';
+  discardBtn.addEventListener('click', () => {
+    discardPendingBatchMaintReview(log.id);
+  });
+
   statusDiv.appendChild(title);
   statusDiv.appendChild(summary);
   statusDiv.appendChild(hint);
   statusDiv.appendChild(grid);
+  statusDiv.appendChild(discardBtn);
 }
 
 function syncPendingBatchMaintReviewsFromDom() {
@@ -3357,11 +3357,89 @@ function commitPendingBatchMaintReviews() {
     notifyUser(typeof t === 'function' ? t('batch.maintMissingFields') : 'Completa fecha, servicio, odómetro y costo de cada nota de mantención antes de guardar. No se inventan valores.', 'error');
     return false;
   }
+  const remaining = [];
+  const accepted = [];
+  let duplicateCount = 0;
   pendingBatchMaintReviews.forEach((item) => {
-    state.maintLogs.push(item.log);
+    const duplicate = (api && api.isMaintLogDuplicate(state.maintLogs.concat(accepted), item.log));
+    if (duplicate) {
+      remaining.push(item);
+      duplicateCount += 1;
+      return;
+    }
+    accepted.push(item.log);
   });
+  if (duplicateCount) {
+    pendingBatchMaintReviews = remaining;
+    accepted.forEach((log) => state.maintLogs.push(log));
+    notifyUser(typeof t === 'function' ? t('batch.duplicateMaint') : 'Ese servicio ya existe con la misma fecha, tipo y odómetro. Corrige el borrador o descártalo.', 'error');
+    return false;
+  }
+  accepted.forEach((log) => state.maintLogs.push(log));
   pendingBatchMaintReviews = [];
   return true;
+}
+
+function markBatchReviewDiscarded(card, fileName) {
+  if (!card) return;
+  card.classList.remove('is-incomplete', 'batch-review-card');
+  card.style.borderLeftColor = 'var(--text-muted)';
+  card.innerHTML = '';
+  const title = document.createElement('strong');
+  title.textContent = fileName || '';
+  const note = document.createElement('span');
+  note.className = 'text-muted';
+  note.textContent = typeof t === 'function' ? t('batch.discarded') : 'Descartado. La foto no se guardó en el historial.';
+  card.appendChild(title);
+  card.appendChild(document.createTextNode(': '));
+  card.appendChild(note);
+}
+
+function refreshBatchPendingFooter() {
+  const discardAllBtn = document.getElementById('btn-discard-batch-pending');
+  if (!discardAllBtn) return;
+  const hasPending = pendingBatchFuelReviews.length > 0 || pendingBatchMaintReviews.length > 0;
+  discardAllBtn.hidden = !hasPending;
+}
+
+async function discardPendingBatchFuelReview(id) {
+  const api = honestDataApi();
+  const result = api
+    ? api.discardPendingBatchItem(pendingBatchFuelReviews, id)
+    : { pending: pendingBatchFuelReviews.filter((item) => !(item.log && item.log.id === id)), discarded: pendingBatchFuelReviews.find((item) => item.log && item.log.id === id) || null, photoId: id };
+  pendingBatchFuelReviews = result.pending;
+  const discarded = result.discarded;
+  const photoId = result.photoId || (discarded && discarded.log && (discarded.log.photoId || discarded.log.id)) || '';
+  if (photoId) await deletePhoto(photoId);
+  const card = document.querySelector(`[data-batch-review-id="${id}"]`);
+  markBatchReviewDiscarded(card, discarded && discarded.fileName);
+  refreshBatchPendingFooter();
+}
+
+async function discardPendingBatchMaintReview(id) {
+  const api = honestDataApi();
+  const result = api
+    ? api.discardPendingBatchItem(pendingBatchMaintReviews, id)
+    : { pending: pendingBatchMaintReviews.filter((item) => !(item.log && item.log.id === id)), discarded: pendingBatchMaintReviews.find((item) => item.log && item.log.id === id) || null, photoId: id };
+  pendingBatchMaintReviews = result.pending;
+  const discarded = result.discarded;
+  const photoId = result.photoId || (discarded && discarded.log && (discarded.log.photoId || discarded.log.id)) || '';
+  if (photoId) await deletePhoto(photoId);
+  const card = document.querySelector(`[data-batch-maint-review-id="${id}"]`);
+  markBatchReviewDiscarded(card, discarded && discarded.fileName);
+  refreshBatchPendingFooter();
+}
+
+async function discardAllPendingBatchReviews() {
+  const fuelIds = pendingBatchFuelReviews.map((item) => item.log && item.log.id).filter(Boolean);
+  const maintIds = pendingBatchMaintReviews.map((item) => item.log && item.log.id).filter(Boolean);
+  for (const id of fuelIds) {
+    await discardPendingBatchFuelReview(id);
+  }
+  for (const id of maintIds) {
+    await discardPendingBatchMaintReview(id);
+  }
+  refreshBatchPendingFooter();
 }
 
 function hideStorageCorruptionNotice() {
@@ -3497,46 +3575,11 @@ function parseAndMergeCSVData(text) {
 function extractMaintOcrProperties(text) {
   const normalized = text.toUpperCase().replace(/\s+/g, ' ');
   
-  let date = '';
-  const dateMatch = normalized.match(/\b(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})\b/);
-  if (dateMatch) {
-    let day = dateMatch[1];
-    let month = dateMatch[2];
-    let year = dateMatch[3];
-    if (day.length === 1) day = '0' + day;
-    if (month.length === 1) month = '0' + month;
-    if (year.length === 2) year = '20' + year;
-    date = `${year}-${month}-${day}`;
-  }
-  
-  let odometer = 0;
-  const odoMatch = [...normalized.matchAll(/\b(\d{5,6})\b/g)];
-  let highestOdo = state.fuelLogs.length > 0 ? Math.max(...state.fuelLogs.map(l => l.odometer)) : parseInt(state.settings.initialOdo);
-  for (const m of odoMatch) {
-    const val = parseInt(m[1]);
-    if (val >= highestOdo && val < highestOdo + 5000) {
-      odometer = val;
-      break;
-    }
-  }
-  if (!odometer && odoMatch.length > 0) {
-    odometer = parseInt(odoMatch[0][1]);
-  }
-  
-  let cost = 0;
-  const priceMatch = normalized.match(/(?:TOTAL|PAGO|NETO|\$|PESOS|VALOR|COSTO)\s*[:\.]?\s*(\d{3,6})\b/);
-  if (priceMatch) {
-    cost = parseInt(priceMatch[1]);
-  } else {
-    const numMatches = [...normalized.matchAll(/\b(\d{4,6})\b/g)];
-    for (const m of numMatches) {
-      const val = parseInt(m[1]);
-      if (val >= 2000 && val <= 150000 && val !== odometer) {
-        cost = val;
-        break;
-      }
-    }
-  }
+  const date = parseHonestOcrDate(normalized);
+  const odometer = parseHonestOcrOdometer(normalized, 5000);
+  const cost = typeof extractOcrMaintCost === 'function'
+    ? extractOcrMaintCost(normalized)
+    : (typeof extractOcrPrice === 'function' ? extractOcrPrice(normalized) : 0);
   
   // Classify maintenance type only when OCR actually matched a service keyword
   let type = '';
@@ -3556,31 +3599,8 @@ function extractMaintOcrProperties(text) {
 function extractFuelOcrProperties(text) {
   const normalized = text.toUpperCase().replace(/\s+/g, ' ');
   
-  let date = '';
-  const dateMatch = normalized.match(/\b(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})\b/);
-  if (dateMatch) {
-    let day = dateMatch[1];
-    let month = dateMatch[2];
-    let year = dateMatch[3];
-    if (day.length === 1) day = '0' + day;
-    if (month.length === 1) month = '0' + month;
-    if (year.length === 2) year = '20' + year;
-    date = `${year}-${month}-${day}`;
-  }
-  
-  let odometer = 0;
-  const odoMatch = [...normalized.matchAll(/\b(\d{5,6})\b/g)];
-  let highestOdo = state.fuelLogs.length > 0 ? Math.max(...state.fuelLogs.map(l => l.odometer)) : parseInt(state.settings.initialOdo);
-  for (const m of odoMatch) {
-    const val = parseInt(m[1]);
-    if (val >= highestOdo && val < highestOdo + 5000) {
-      odometer = val;
-      break;
-    }
-  }
-  if (!odometer && odoMatch.length > 0) {
-    odometer = parseInt(odoMatch[0][1]);
-  }
+  const date = parseHonestOcrDate(normalized);
+  const odometer = parseHonestOcrOdometer(normalized, 5000);
   
   let liters = typeof extractOcrLiters === 'function' ? extractOcrLiters(normalized) : 0;
   if (!liters) {

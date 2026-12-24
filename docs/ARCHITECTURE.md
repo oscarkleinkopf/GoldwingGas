@@ -97,8 +97,8 @@ Usuario (form / OCR / CSV / JSON)
 
 - Motor: Tesseract.js 5 desde CDN.
 - Idioma/pipeline: reconocimiento sobre imagen base64; progreso en overlay del modal.
-- Parsers: `parseOcrResults` / `extractFuelOcrProperties` (fecha, litros, km) y equivalentes de mantención.
-- Batch: `runTesseractOCR` + heurística que clasifica si el texto parece boleta de bencina o nota de servicio.
+- Parsers: `parseOcrResults` / `extractFuelOcrProperties` (fecha, litros, km) y equivalentes de mantención. Litros, odómetro y costo de mantención solo se aceptan con unidad/etiqueta o, en km, una lectura cercana al último odómetro; si no, el campo queda vacío.
+- Batch: `runTesseractOCR` + heurística que clasifica si el texto parece boleta de bencina o nota de servicio. Los borradores incompletos se pueden descartar (se borra la foto huérfana) y al confirmar se revalidan duplicados.
 
 El OCR es best-effort: el usuario siempre puede corregir campos del formulario antes de guardar.
 

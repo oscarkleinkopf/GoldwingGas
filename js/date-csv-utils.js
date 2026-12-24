@@ -45,13 +45,41 @@
     return date.toLocaleDateString(locale || 'es-ES', Object.assign({ timeZone: 'UTC' }, options || {}));
   }
 
+  /**
+   * True only when year/month/day form a real calendar day.
+   * Uses UTC round-trip so Date rollover cannot accept 2026-02-30 or 2026-02-29.
+   */
+  function isValidCalendarDate(iso) {
+    if (typeof iso !== 'string') return false;
+    const match = iso.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return false;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+    if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    return dt.getUTCFullYear() === year
+      && (dt.getUTCMonth() + 1) === month
+      && dt.getUTCDate() === day;
+  }
+
+  function toIsoCalendarDate(year, month, day) {
+    const y = String(year == null ? '' : year).trim();
+    const m = String(month == null ? '' : month).trim();
+    const d = String(day == null ? '' : day).trim();
+    if (!/^\d{4}$/.test(y) || !/^\d{1,2}$/.test(m) || !/^\d{1,2}$/.test(d)) return '';
+    const iso = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+    return isValidCalendarDate(iso) ? iso : '';
+  }
+
   function parseExcelDate(rawDate) {
     if (!rawDate) return '';
     const dateStr = String(rawDate).trim();
 
     let match = dateStr.match(/^(\d{4})[\-\/](\d{1,2})[\-\/](\d{1,2})/);
     if (match) {
-      return `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`;
+      return toIsoCalendarDate(match[1], match[2], match[3]);
     }
 
     match = dateStr.match(/^(\d{1,2})[\-\/](\d{1,2})[\-\/](\d{2,4})/);
@@ -60,7 +88,7 @@
       let month = match[2];
       let year = match[3];
       if (year.length === 2) year = '20' + year;
-      return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+      return toIsoCalendarDate(year, month, day);
     }
 
     const months = {
@@ -85,12 +113,20 @@
       let year = match[3];
       if (year.length === 2) year = '20' + year;
       const month = months[monthName];
-      if (month) return `${year}-${month}-${day}`;
+      if (month) return toIsoCalendarDate(year, month, day);
+    }
+
+    const isoPrefix = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (isoPrefix && !isValidCalendarDate(`${isoPrefix[1]}-${isoPrefix[2]}-${isoPrefix[3]}`)) {
+      return '';
     }
 
     try {
       const d = new Date(dateStr);
-      if (!Number.isNaN(d.getTime())) return formatLocalIsoDate(d);
+      if (!Number.isNaN(d.getTime())) {
+        const iso = formatLocalIsoDate(d);
+        return isValidCalendarDate(iso) ? iso : '';
+      }
     } catch (e) { /* ignore */ }
 
     return '';
@@ -461,6 +497,8 @@
     formatLocalIsoDate,
     addIsoDays,
     formatIsoDateUtc,
+    isValidCalendarDate,
+    toIsoCalendarDate,
     parseExcelDate,
     isZeroOdometer,
     odometerViolatesInitial,
