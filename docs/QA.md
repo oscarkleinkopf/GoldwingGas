@@ -28,7 +28,7 @@ Checklist reproducible antes de merge o deploy. Servir con `python3 -m http.serv
 ## Respaldo
 
 - [ ] Export JSON descarga archivo con `photos` si hay boletas.
-- [ ] Un JSON malformado (p. ej. `fuelLogs` que no es array) se rechaza y no pisa el historial actual.
+- [ ] Un JSON malformado (p. ej. `fuelLogs` que no es array, fecha `2026-02-30`, odómetro negativo o litros/costo no finitos) se rechaza y no pisa el historial actual.
 - [ ] Borrar `localStorage` + IndexedDB → import JSON → fotos visibles de nuevo.
 - [ ] Banner de respaldo aparece sin `lastBackupAt`; desaparece tras descargar JSON.
 

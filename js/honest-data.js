@@ -372,9 +372,164 @@
     return !!value && typeof value === 'object' && !Array.isArray(value);
   }
 
+  const DANGEROUS_BACKUP_KEYS = {
+    __proto__: true,
+    constructor: true,
+    prototype: true
+  };
+
+  function isDangerousBackupKey(key) {
+    return Object.prototype.hasOwnProperty.call(DANGEROUS_BACKUP_KEYS, key);
+  }
+
+  /** Copy imported JSON without prototype-pollution keys. */
+  function sanitizeBackupValue(value) {
+    if (Array.isArray(value)) {
+      return value.map((item) => sanitizeBackupValue(item));
+    }
+    if (!isPlainObject(value)) return value;
+    const clean = {};
+    Object.keys(value).forEach((key) => {
+      if (isDangerousBackupKey(key)) return;
+      clean[key] = sanitizeBackupValue(value[key]);
+    });
+    return clean;
+  }
+
+  function sanitizeBackupPayload(payload) {
+    if (!isPlainObject(payload)) return payload;
+    return sanitizeBackupValue(payload);
+  }
+
+  function finiteBackupNumber(value) {
+    if (typeof value === 'number') {
+      return Number.isFinite(value) ? value : null;
+    }
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed || !/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) return null;
+      const n = Number(trimmed);
+      return Number.isFinite(n) ? n : null;
+    }
+    return null;
+  }
+
+  function optionalBackupString(record, key) {
+    if (!Object.prototype.hasOwnProperty.call(record, key) || record[key] == null) return true;
+    return typeof record[key] === 'string';
+  }
+
+  function optionalBackupBoolean(record, key) {
+    if (!Object.prototype.hasOwnProperty.call(record, key) || record[key] == null) return true;
+    return typeof record[key] === 'boolean';
+  }
+
+  function isValidBackupFuelLog(log) {
+    if (!isPlainObject(log)) return false;
+    if (!isRealCalendarIsoDate(log.date)) return false;
+    const odometer = finiteBackupNumber(log.odometer);
+    const liters = finiteBackupNumber(log.liters);
+    const cost = finiteBackupNumber(log.cost);
+    if (odometer === null || odometer < 0) return false;
+    if (liters === null || liters <= 0) return false;
+    if (cost === null || cost < 0) return false;
+    if (!optionalBackupString(log, 'id')) return false;
+    if (!optionalBackupString(log, 'type')) return false;
+    if (!optionalBackupString(log, 'station')) return false;
+    if (!optionalBackupString(log, 'notes')) return false;
+    if (!optionalBackupString(log, 'photoId')) return false;
+    if (!optionalBackupString(log, 'image')) return false;
+    if (!optionalBackupBoolean(log, 'isSeed')) return false;
+    return true;
+  }
+
+  function isValidBackupMaintLog(log) {
+    if (!isPlainObject(log)) return false;
+    if (!isRealCalendarIsoDate(log.date)) return false;
+    if (typeof log.type !== 'string' || !log.type.trim()) return false;
+    const odometer = finiteBackupNumber(log.odometer);
+    if (odometer === null || odometer < 0) return false;
+    if (Object.prototype.hasOwnProperty.call(log, 'cost') && log.cost != null && log.cost !== '') {
+      const cost = finiteBackupNumber(log.cost);
+      if (cost === null || cost < 0) return false;
+    }
+    if (!optionalBackupString(log, 'id')) return false;
+    if (!optionalBackupString(log, 'notes')) return false;
+    if (!optionalBackupString(log, 'photoId')) return false;
+    if (!optionalBackupString(log, 'image')) return false;
+    if (!optionalBackupBoolean(log, 'isSeed')) return false;
+    return true;
+  }
+
+  function isValidBackupRide(ride) {
+    if (!isPlainObject(ride)) return false;
+    if (!isRealCalendarIsoDate(ride.date)) return false;
+    const distanceKm = finiteBackupNumber(ride.distanceKm);
+    if (distanceKm === null || distanceKm < 0) return false;
+    if (Object.prototype.hasOwnProperty.call(ride, 'durationMin') && ride.durationMin != null) {
+      const durationMin = finiteBackupNumber(ride.durationMin);
+      if (durationMin === null || durationMin < 0) return false;
+    }
+    if (Object.prototype.hasOwnProperty.call(ride, 'pointCount') && ride.pointCount != null) {
+      const pointCount = finiteBackupNumber(ride.pointCount);
+      if (pointCount === null || pointCount < 0) return false;
+    }
+    if (!optionalBackupString(ride, 'id')) return false;
+    if (!optionalBackupString(ride, 'source')) return false;
+    if (!optionalBackupString(ride, 'name')) return false;
+    if (!optionalBackupString(ride, 'fuelLogId')) return false;
+    if (!optionalBackupBoolean(ride, 'isSeed')) return false;
+    return true;
+  }
+
+  function isValidBackupSettings(settings) {
+    if (!isPlainObject(settings)) return false;
+    if (Object.prototype.hasOwnProperty.call(settings, 'initialOdo') && settings.initialOdo != null && settings.initialOdo !== '') {
+      const initialOdo = finiteBackupNumber(settings.initialOdo);
+      if (initialOdo === null || initialOdo < 0) return false;
+    }
+    if (!optionalBackupString(settings, 'modelYear')) return false;
+    if (!optionalBackupString(settings, 'currency')) return false;
+    if (!optionalBackupString(settings, 'lastBackupAt')) return false;
+    if (!optionalBackupString(settings, 'lang')) return false;
+    if (!optionalBackupString(settings, 'bikeName')) return false;
+    if (Object.prototype.hasOwnProperty.call(settings, 'customMaintTypes') && settings.customMaintTypes != null) {
+      if (!Array.isArray(settings.customMaintTypes)) return false;
+      for (let i = 0; i < settings.customMaintTypes.length; i += 1) {
+        const item = settings.customMaintTypes[i];
+        if (!isPlainObject(item)) return false;
+        if (typeof item.name !== 'string' || !item.name.trim()) return false;
+        const interval = finiteBackupNumber(item.interval);
+        if (interval === null || interval < 0) return false;
+      }
+    }
+    return true;
+  }
+
+  function isValidBackupShelterChecks(checks) {
+    if (!isPlainObject(checks)) return false;
+    const keys = Object.keys(checks);
+    for (let i = 0; i < keys.length; i += 1) {
+      const value = checks[keys[i]];
+      if (value != null && typeof value !== 'string') return false;
+    }
+    return true;
+  }
+
+  function isValidBackupPhotos(photos) {
+    if (photos == null) return true;
+    if (!isPlainObject(photos)) return false;
+    const keys = Object.keys(photos);
+    for (let i = 0; i < keys.length; i += 1) {
+      if (typeof photos[keys[i]] !== 'string') return false;
+    }
+    return true;
+  }
+
   /**
    * Backup JSON must be a plain object with array logs and object settings
-   * before any in-memory state is replaced.
+   * before any in-memory state is replaced. Every record is checked so a
+   * corrupted row cannot overwrite the current history.
    */
   function isValidBackupPayload(payload) {
     if (!isPlainObject(payload)) return false;
@@ -385,6 +540,20 @@
       return false;
     }
     if (Object.prototype.hasOwnProperty.call(payload, 'photos') && payload.photos != null && !isPlainObject(payload.photos)) {
+      return false;
+    }
+    const clean = sanitizeBackupPayload(payload);
+    if (!isValidBackupSettings(clean.settings)) return false;
+    if (!clean.fuelLogs.every(isValidBackupFuelLog)) return false;
+    if (!clean.maintLogs.every(isValidBackupMaintLog)) return false;
+    if (Array.isArray(clean.rides) && !clean.rides.every(isValidBackupRide)) return false;
+    if (Object.prototype.hasOwnProperty.call(clean, 'shelterChecks') && !isValidBackupShelterChecks(clean.shelterChecks)) {
+      return false;
+    }
+    if (Object.prototype.hasOwnProperty.call(clean, 'photos') && !isValidBackupPhotos(clean.photos)) {
+      return false;
+    }
+    if (Object.prototype.hasOwnProperty.call(clean, 'exportedAt') && clean.exportedAt != null && typeof clean.exportedAt !== 'string') {
       return false;
     }
     return true;
@@ -460,6 +629,7 @@
     isMaintLogDuplicate,
     isPlainObject,
     isValidBackupPayload,
+    sanitizeBackupPayload,
     applyUserLogEdit
   };
 });

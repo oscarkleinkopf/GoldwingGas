@@ -112,7 +112,11 @@ function loadAppHarness(initialState) {
     navigator: {},
     indexedDB: {
       open() {
-        return { result: null, onerror: null, onsuccess: null, onupgradeneeded: null };
+        const req = { result: null, onerror: null, onsuccess: null, onupgradeneeded: null };
+        setTimeout(() => {
+          if (typeof req.onerror === 'function') req.onerror();
+        }, 0);
+        return req;
       }
     },
     alert() {},
@@ -482,5 +486,202 @@ describe('importBackupPayload rejects malformed JSON without mutating state', ()
     assert.match(appJs, /backup\.invalidPayload/);
     assert.match(appJs, /notifyUser\(/);
     assert.match(appJs, /function showToast\(/);
+  });
+});
+
+function validFuelLog(overrides) {
+  return {
+    id: 'user-fuel-1',
+    date: '2026-07-01',
+    odometer: 12000,
+    liters: 10,
+    cost: 11000,
+    type: 'Ciudad',
+    station: 'Copec',
+    notes: '',
+    photoId: '',
+    image: '',
+    ...overrides
+  };
+}
+
+function validMaintLog(overrides) {
+  return {
+    id: 'user-maint-1',
+    date: '2026-07-02',
+    type: 'Ajuste de Válvulas',
+    odometer: 12000,
+    cost: 1,
+    notes: '',
+    photoId: '',
+    image: '',
+    ...overrides
+  };
+}
+
+function validBackup(overrides) {
+  return {
+    fuelLogs: [validFuelLog()],
+    maintLogs: [validMaintLog()],
+    rides: [],
+    settings: { modelYear: '1978', initialOdo: 12000, currency: '$', lastBackupAt: '', lang: 'es', bikeName: '', customMaintTypes: [] },
+    ...overrides
+  };
+}
+
+describe('importBackupPayload rejects corrupted records without mutating storage', () => {
+  const original = {
+    fuelLogs: [{ id: 'keep-me', date: '2026-07-01', odometer: 12000, liters: 10, cost: 11000 }],
+    maintLogs: [{ id: 'keep-maint', date: '2026-07-02', type: 'Ajuste de Válvulas', odometer: 12000, cost: 1 }],
+    rides: [],
+    settings: { modelYear: '1978', initialOdo: 12000, currency: '$', lastBackupAt: '', lang: 'es', bikeName: '', customMaintTypes: [] }
+  };
+
+  it('accepts a well-formed backup, including omitted optional fields', () => {
+    assert.equal(honest.isValidBackupPayload(validBackup()), true);
+    assert.equal(honest.isValidBackupPayload({
+      fuelLogs: [{ date: '2026-07-01', odometer: 0, liters: 8.5, cost: 9000 }],
+      maintLogs: [{ date: '2026-07-02', type: 'Cambio de Aceite y Filtro', odometer: 0 }],
+      settings: { initialOdo: 0 }
+    }), true);
+  });
+
+  it('rejects impossible dates, negative numbers, and non-finite liters or cost', () => {
+    const badFuel = [
+      { date: '2026-02-30' },
+      { odometer: -5 },
+      { liters: NaN },
+      { liters: null },
+      { liters: -1 },
+      { liters: 'bad' },
+      { liters: Infinity },
+      { cost: -1 }
+    ];
+    badFuel.forEach((patch) => {
+      assert.equal(honest.isValidBackupPayload(validBackup({
+        fuelLogs: [validFuelLog(patch)]
+      })), false, JSON.stringify(patch));
+    });
+    assert.equal(honest.isValidBackupPayload(validBackup({
+      maintLogs: [validMaintLog({ date: '2026-02-30' })]
+    })), false);
+    assert.equal(honest.isValidBackupPayload(validBackup({
+      maintLogs: [validMaintLog({ odometer: -5 })]
+    })), false);
+    assert.equal(honest.isValidBackupPayload(validBackup({
+      maintLogs: [validMaintLog({ cost: -1 })]
+    })), false);
+    assert.equal(honest.isValidBackupPayload(validBackup({
+      fuelLogs: ['not-an-object']
+    })), false);
+  });
+
+  it('leaves state and localStorage untouched when any record is corrupted', async () => {
+    const { context, storage } = loadAppHarness(original);
+    const snapshot = JSON.stringify(context.state);
+    const stored = storage.getItem('goldwing_gas_state');
+
+    const payloads = [
+      validBackup({ fuelLogs: [validFuelLog({ date: '2026-02-30' })] }),
+      validBackup({ fuelLogs: [validFuelLog({ odometer: -5 })] }),
+      validBackup({ fuelLogs: [validFuelLog({ liters: NaN })] }),
+      validBackup({ fuelLogs: [validFuelLog({ liters: null })] }),
+      validBackup({ fuelLogs: [validFuelLog({ liters: -1 })] }),
+      validBackup({ fuelLogs: [validFuelLog({ cost: -1 })] })
+    ];
+
+    for (const payload of payloads) {
+      assert.equal(await context.importBackupPayload(payload), false);
+      assert.equal(JSON.stringify(context.state), snapshot);
+      assert.equal(storage.getItem('goldwing_gas_state'), stored);
+      assert.equal(context.state.fuelLogs[0].id, 'keep-me');
+    }
+  });
+
+  it('strips prototype-pollution keys and still imports a valid backup', async () => {
+    const polluted = JSON.parse(`{
+      "fuelLogs": [{
+        "id": "imported-fuel",
+        "date": "2026-08-01",
+        "odometer": 13000,
+        "liters": 11,
+        "cost": 12000,
+        "type": "Turismo",
+        "__proto__": { "polluted": true },
+        "constructor": { "prototype": { "polluted": true } }
+      }],
+      "maintLogs": [],
+      "settings": {
+        "initialOdo": 13000,
+        "currency": "$",
+        "__proto__": { "polluted": true },
+        "constructor": { "prototype": { "polluted": true } },
+        "prototype": { "polluted": true }
+      }
+    }`);
+    assert.equal(honest.isValidBackupPayload(polluted), true);
+    const clean = honest.sanitizeBackupPayload(polluted);
+    assert.equal(Object.prototype.hasOwnProperty.call(clean.settings, '__proto__'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(clean.settings, 'constructor'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(clean.settings, 'prototype'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(clean.fuelLogs[0], '__proto__'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(clean.fuelLogs[0], 'constructor'), false);
+
+    const { context } = loadAppHarness(original);
+    assert.equal(await context.importBackupPayload(polluted), true);
+    assert.equal(context.state.fuelLogs[0].id, 'imported-fuel');
+    assert.equal(Object.prototype.hasOwnProperty.call(context.state.settings, 'constructor'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(context.state.fuelLogs[0], 'constructor'), false);
+    assert.equal(Object.prototype.polluted, undefined);
+    assert.equal({}.polluted, undefined);
+  });
+});
+
+describe('currentOdo ignores missing or non-finite odometer readings', () => {
+  it('does not render NaN when a real fuel log has no odometer', () => {
+    const { context } = loadAppHarness({
+      fuelLogs: [],
+      maintLogs: [],
+      rides: [],
+      settings: { modelYear: '1978', initialOdo: 12000, currency: '$', lastBackupAt: '', lang: 'es', bikeName: '', customMaintTypes: [] }
+    });
+    context.__setState({
+      fuelLogs: [
+        { id: 'user-fuel-missing', date: '2026-07-01', liters: 10, cost: 11000, type: 'Ciudad' },
+        { id: 'user-fuel-ok', date: '2026-07-02', odometer: 12100, liters: 9, cost: 10000, type: 'Turismo' }
+      ],
+      maintLogs: [],
+      rides: [],
+      settings: { modelYear: '1978', initialOdo: 12000, currency: '$', lastBackupAt: '', lang: 'es', bikeName: '', customMaintTypes: [] }
+    });
+    const stats = context.calculateStats();
+    assert.equal(Number.isFinite(stats.currentOdo), true);
+    assert.equal(stats.currentOdo, 12100);
+    assert.equal(String(stats.currentOdo).includes('NaN'), false);
+    assert.equal(String(stats.currentOdo).padStart(6, '0').includes('NaN'), false);
+  });
+
+  it('falls back to the baseline when every real reading is missing or non-finite', () => {
+    const { context } = loadAppHarness({
+      fuelLogs: [],
+      maintLogs: [],
+      rides: [],
+      settings: { modelYear: '1978', initialOdo: 12000, currency: '$', lastBackupAt: '', lang: 'es', bikeName: '', customMaintTypes: [] }
+    });
+    context.__setState({
+      fuelLogs: [
+        { id: 'user-fuel-undef', date: '2026-07-01', odometer: undefined, liters: 10, cost: 11000 },
+        { id: 'user-fuel-nan', date: '2026-07-02', odometer: NaN, liters: 8, cost: 9000 }
+      ],
+      maintLogs: [
+        { id: 'user-maint-undef', date: '2026-07-03', type: 'Ajuste de Válvulas', cost: 1 }
+      ],
+      rides: [],
+      settings: { modelYear: '1978', initialOdo: 12000, currency: '$', lastBackupAt: '', lang: 'es', bikeName: '', customMaintTypes: [] }
+    });
+    const stats = context.calculateStats();
+    assert.equal(Number.isFinite(stats.currentOdo), true);
+    assert.equal(stats.currentOdo, 12000);
+    assert.equal(String(stats.currentOdo).padStart(6, '0'), '012000');
   });
 });

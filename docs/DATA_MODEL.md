@@ -134,7 +134,7 @@ Export descarga el `state` **más** las fotos:
 }
 ```
 
-Import exige un objeto plano con `fuelLogs` y `maintLogs` como arrays y `settings` como objeto. Si `rides`, `shelterChecks` o `photos` vienen presentes, deben tener la forma esperada (array / objeto). El payload se valida **antes** de reemplazar `state`; un JSON malformado (`null`, primitivo, `fuelLogs: "not-an-array"`) se rechaza y el historial actual queda intacto. Restaura `photos` a IndexedDB. Los JSON antiguos con `image` embebido en cada log también se migran.
+Import exige un objeto plano con `fuelLogs` y `maintLogs` como arrays y `settings` como objeto. Si `rides`, `shelterChecks` o `photos` vienen presentes, deben tener la forma esperada (array / objeto). Cada registro se valida **antes** de reemplazar `state`: objeto plano, fecha civil real (`YYYY-MM-DD`), odómetro finito `>= 0`, litros de bencina `> 0`, costo finito `>= 0`. Campos opcionales de versiones anteriores pueden faltar. Las claves `__proto__`, `constructor` y `prototype` se eliminan al copiar. Un JSON malformado (`null`, primitivo, `fuelLogs: "not-an-array"`, `date: "2026-02-30"`, `odometer: -5`, litros/costo no finitos) se rechaza y el historial actual queda intacto. Restaura `photos` a IndexedDB. Los JSON antiguos con `image` embebido en cada log también se migran.
 
 Aviso de respaldo: si nunca se exportó o pasaron **14 días**, el tablero muestra un banner (se puede posponer en la sesión).
 
@@ -182,7 +182,7 @@ Si `odometer > 0` y ya existe ese odómetro en una carga **real** (`isSeed` dist
 
 ## Reglas de cálculo relevantes
 
-- Odómetro mostrado: máximo entre fuel real y maint real. Si solo hay seed, el encabezado queda en `0` y no usa el `initialOdo` de ejemplo. Sin seed, el piso sigue siendo `settings.initialOdo`.
+- Odómetro mostrado: máximo entre fuel real y maint real, usando solo lecturas finitas `>= 0`. Un `odometer` ausente o no numérico no produce `NaN` en el encabezado. Si solo hay seed, el encabezado queda en `0` y no usa el `initialOdo` de ejemplo. Sin seed, el piso sigue siendo `settings.initialOdo`.
 - Totales y gauges del tablero (`calculateStats`) ignoran `isSeed: true`. Si solo hay seed, quedan vacíos/honestos. Mientras existan filas seed, el `initialOdo` de ejemplo no se usa como base de km, eficiencia, gráfico de estilo, luces de servicio ni validación de odómetro al cargar (`statsBaselineOdo()`).
 - El resumen HTML/PDF (`js/report.js`) también excluye filas `isSeed: true` de bencina, mantención, viajes y de los totales.
 - Al editar una fila seed, se guarda `isSeed: false` para que el dato pase a contar como real (incluso tras recargar).

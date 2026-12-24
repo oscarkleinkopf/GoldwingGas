@@ -1516,6 +1516,21 @@ function updateHeaderOdometer() {
   }
 }
 
+function finiteNonNegativeOdometers(logs) {
+  return (Array.isArray(logs) ? logs : [])
+    .map((log) => Number(log && log.odometer))
+    .filter((value) => Number.isFinite(value) && value >= 0);
+}
+
+function maxFiniteOdometer(logs, ...floors) {
+  const readings = finiteNonNegativeOdometers(logs);
+  (floors || []).forEach((floor) => {
+    const value = Number(floor);
+    if (Number.isFinite(value) && value >= 0) readings.push(value);
+  });
+  return readings.length > 0 ? Math.max(...readings) : 0;
+}
+
 // Calculation Utilities
 function calculateStats() {
   // Sort logs chronologically to ensure correct math
@@ -1542,8 +1557,8 @@ function calculateStats() {
   
   if (fuelLogs.length > 0) {
     // Current Odometer is the maximum of real (non-seed) logs
-    const maxFuelOdo = Math.max(...fuelLogs.map(l => l.odometer), initialOdo, displayFloorOdo);
-    const maxMaintOdo = maintLogs.length > 0 ? Math.max(...maintLogs.map(l => l.odometer), initialOdo, displayFloorOdo) : Math.max(initialOdo, displayFloorOdo);
+    const maxFuelOdo = maxFiniteOdometer(fuelLogs, initialOdo, displayFloorOdo);
+    const maxMaintOdo = maxFiniteOdometer(maintLogs, initialOdo, displayFloorOdo);
     currentOdo = Math.max(maxFuelOdo, maxMaintOdo);
     
     // Total fuel volume and cost
@@ -1554,14 +1569,15 @@ function calculateStats() {
     totalDist = api
       ? api.computeTotalDistance(fuelLogs, maintLogs, initialOdo)
       : Math.max(0, (() => {
-        const nonZeroOdos = fuelLogs.map(l => l.odometer).filter(o => o > 0);
+        const finiteOdos = finiteNonNegativeOdometers(fuelLogs);
+        const nonZeroOdos = finiteOdos.filter((o) => o > 0);
         const minFuelOdo = nonZeroOdos.length > 0 ? Math.min(...nonZeroOdos) : initialOdo;
-        const maxFuelOdoVal = Math.max(...fuelLogs.map(l => l.odometer));
+        const maxFuelOdoVal = finiteOdos.length > 0 ? Math.max(...finiteOdos) : initialOdo;
         if (minFuelOdo > initialOdo && initialOdo > 0) return maxFuelOdoVal - initialOdo;
         return maxFuelOdoVal - minFuelOdo;
       })());
   } else if (maintLogs.length > 0) {
-    const nonZeroMaintOdos = maintLogs.map(l => l.odometer).filter(o => o > 0);
+    const nonZeroMaintOdos = finiteNonNegativeOdometers(maintLogs).filter((o) => o > 0);
     currentOdo = nonZeroMaintOdos.length > 0 ? Math.max(...nonZeroMaintOdos, initialOdo, displayFloorOdo) : displayFloorOdo;
     const api = dateCsvApi();
     totalDist = api
@@ -4333,10 +4349,13 @@ async function importBackupPayload(importedState) {
   if (!valid) {
     return false;
   }
-  const photos = importedState.photos && typeof importedState.photos === 'object' && !Array.isArray(importedState.photos)
-    ? importedState.photos
+  const sanitized = honest && typeof honest.sanitizeBackupPayload === 'function'
+    ? honest.sanitizeBackupPayload(importedState)
+    : importedState;
+  const photos = sanitized.photos && typeof sanitized.photos === 'object' && !Array.isArray(sanitized.photos)
+    ? sanitized.photos
     : {};
-  const next = { ...importedState };
+  const next = { ...sanitized };
   delete next.photos;
   delete next.exportedAt;
   state = next;
@@ -4352,7 +4371,7 @@ async function importBackupPayload(importedState) {
   }
   await migrateEmbeddedPhotosToIdb();
   if (!state.settings.lastBackupAt) {
-    state.settings.lastBackupAt = importedState.exportedAt || new Date().toISOString();
+    state.settings.lastBackupAt = sanitized.exportedAt || new Date().toISOString();
   }
   localStorageCorruption = null;
   hideStorageCorruptionNotice();
